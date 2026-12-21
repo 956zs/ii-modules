@@ -22,8 +22,7 @@ const zh_TW = {
   languageToggleLabel: 'EN',
   // Hero
   heroTitle: ['illogical-impulse', '桌面的模塊商店'],
-  heroLead: (n: number) =>
-    `${n} 個開源模塊，先看畫面再裝。一行指令裝好，移除後檔案照原樣還原。`,
+  heroLead: (n: number) => `${n} 個開源模塊，一行指令裝好。`,
   browseModules: '看全部模塊',
   installIimod: '安裝 iimod',
   wallpaperLegend: '換桌布',
@@ -32,16 +31,15 @@ const zh_TW = {
   showPreview: (name: string) => `看「${name}」的畫面`,
   previewAlt: (name: string) => `「${name}」模塊的畫面`,
   // Store
-  storeTitle: '每張圖，|都是模塊在桌面上的樣子',
-  storeLead: '圖由模塊自己畫出，換一張桌布，顏色也跟著換。',
+  storeTitle: '模塊',
   filterLabel: '模塊分類',
   categoryAll: '全部',
   categories: { monitor: '監控', bar: 'Bar', notify: '通知', system: '系統', game: '遊戲' },
-  plainTitle: '沒有獨立畫面的模塊',
+  plainTitle: '其他',
   openDetails: (name: string) => `打開「${name}」`,
   loadingModules: '正在讀取模塊清單',
   registryErrorTitle: '讀不到模塊清單',
-  registryErrorDescription: '可能是網路斷了，或伺服器暫時沒有回應。',
+  registryErrorDescription: '請檢查網路後再試。',
   reload: '重新載入',
   // Details
   factVersion: '版本',
@@ -57,9 +55,8 @@ const zh_TW = {
     'filesystem-write': '寫入自己設定以外的檔案',
     dbus: 'D-Bus 系統服務',
   } as Record<string, string>,
-  newerSource: (source: string, released: string) =>
-    `原始碼已經到 ${source}，還沒發佈。這行會裝 ${released}。`,
-  notReleased: '還沒發佈，目前只能從原始碼安裝。',
+  newerSource: (source: string, released: string) => `${source} 還沒發佈，這行會裝 ${released}。`,
+  notReleased: '還沒發佈，只能從原始碼安裝。',
   versionUnavailable: '暫時讀不到版本，請稍後再試。',
   readModuleDocs: '讀模塊說明',
   readModuleSource: '看原始碼',
@@ -70,31 +67,22 @@ const zh_TW = {
   copyCommand: '複製指令',
   // Try bar
   tryTitle: '排一條自己的 bar',
-  tryLead: '點模塊放上去，再點一次拿掉。下面會列出要跑的指令。',
   tryEmpty: 'Bar 是空的，點一個模塊放上來。',
   tryCopy: (n: number) => `複製 ${n} 行指令`,
   tryModules: '可以放上 bar 的模塊',
   tryCommands: '安裝指令',
   // Install
-  installTitle: '裝一次 iimod，|之後每個模塊一行',
-  installSteps: [
-    { title: '安裝 iimod', body: '腳本會先核對 SHA256，再用 sudo 放進 /usr/local/bin。支援 Linux x86_64。' },
-    { title: '貼上模塊的指令', body: '打開任何一個模塊都有它的安裝指令。裝到一半失敗會自動退回，桌面不會壞掉。' },
-    { title: '桌面更新後跑一次 reapply', body: 'dots-hyprland 更新時會清掉模塊，`iimod reapply` 會全部裝回來。' },
-  ],
+  installNeeds: 'Linux x86_64，會用到 sudo。',
+  installReapply: '桌面更新後跑 `iimod reapply`，模塊就會回來。',
   readInstaller: '讀安裝腳本',
   terminalLabel: 'iimod 的實際輸出',
   // Patches
-  patchTitle: '改桌面檔案之前，|iimod 會先停下來',
-  patchLead: (n: number, total: number) =>
-    `${total} 個模塊裡有 ${n} 個要在桌面原本的檔案插幾行。沒加 \`--allow-patches\` 就不會裝。`,
-  patchBody: '插入的每一段都有標記，移除模塊時只拿掉那幾段，檔案回到原本的內容。',
+  patchTitle: '改桌面檔案，|要你先同意',
+  patchLead: (n: number) => `${n} 個模塊會改，移除時還原。`,
   patchFileLabel: '電量趨勢插進 BatteryIndicator.qml 的內容',
-  readPatchDocs: '讀權限與修改說明',
+  readPatchDocs: '看權限說明',
   // Develop
-  developTitle: '用一個 QML 檔|寫出自己的模塊',
-  developLead:
-    '`iimod init` 會產生能直接執行的範本，`validate` 檢查格式，`install` 裝到自己的桌面上看結果。',
+  developTitle: '自己寫一個模塊',
   readDevelopGuide: '讀開發教學',
   readPublishGuide: '看怎麼發佈',
   developFileLabel: 'iimod init 產生的 bar.qml',
@@ -106,10 +94,10 @@ const zh_TW = {
   docsDaily: '日常使用與更新',
   docsDevelop: '開發模塊',
   docsPublish: '發佈模塊',
-  footerLegal: 'MIT 授權的社群專案，與 end-4 的 dots-hyprland 沒有隸屬關係。',
+  footerLegal: 'MIT 授權，與 end-4 沒有隸屬關係。',
   footerRepo: '原始碼',
   footerSpec: '模塊規格',
-  footerPhotos: '桌布照片的作者與授權',
+  footerPhotos: '桌布照片來源',
 }
 
 export type Strings = typeof zh_TW
@@ -129,8 +117,7 @@ const en_US: Strings = {
   switchLanguage: '切換為繁體中文',
   languageToggleLabel: '中文',
   heroTitle: ['The module store for', 'illogical-impulse desktops'],
-  heroLead: (n: number) =>
-    `${n} open-source modules you can see before you install. One command adds a module; uninstalling puts every file back.`,
+  heroLead: (n: number) => `${n} open-source modules, one command each.`,
   browseModules: 'Browse modules',
   installIimod: 'Install iimod',
   wallpaperLegend: 'Wallpaper',
@@ -138,8 +125,7 @@ const en_US: Strings = {
   barWidgets: 'Modules in the bar',
   showPreview: (name: string) => `Show ${name}`,
   previewAlt: (name: string) => `The ${name} module on screen`,
-  storeTitle: 'Every picture is the module itself',
-  storeLead: 'Each module drew its own picture. Change the wallpaper and they recolour with it.',
+  storeTitle: 'Modules',
   filterLabel: 'Module category',
   categoryAll: 'All',
   categories: {
@@ -149,11 +135,11 @@ const en_US: Strings = {
     system: 'System',
     game: 'Gaming',
   },
-  plainTitle: 'Modules without a window of their own',
+  plainTitle: 'More',
   openDetails: (name: string) => `Open ${name}`,
   loadingModules: 'Loading the module list',
   registryErrorTitle: 'The module list did not load',
-  registryErrorDescription: 'The network may be down, or the server is not answering right now.',
+  registryErrorDescription: 'Check your connection and try again.',
   reload: 'Reload the page',
   factVersion: 'Version',
   factWhere: 'Shows up in',
@@ -169,8 +155,8 @@ const en_US: Strings = {
     dbus: 'D-Bus system services',
   },
   newerSource: (source: string, released: string) =>
-    `The source is at ${source}, not released yet. This command installs ${released}.`,
-  notReleased: 'Not released yet. For now it installs from source only.',
+    `${source} is not released yet. This installs ${released}.`,
+  notReleased: 'Not released yet. Install it from source.',
   versionUnavailable: 'The version could not be read. Please try again later.',
   readModuleDocs: 'Read the module docs',
   readModuleSource: 'View the source',
@@ -179,38 +165,19 @@ const en_US: Strings = {
   copyFailed: 'Copy failed, please select it by hand',
   copyCommand: 'Copy command',
   tryTitle: 'Put together your own bar',
-  tryLead: 'Click a module to add it, click again to take it off. The commands to run are listed below.',
   tryEmpty: 'The bar is empty. Click a module to add it.',
   tryCopy: (n: number) => (n === 1 ? 'Copy 1 command' : `Copy ${n} commands`),
   tryModules: 'Modules that fit in the bar',
   tryCommands: 'Install commands',
-  installTitle: 'Install iimod once, then one line per module',
-  installSteps: [
-    {
-      title: 'Install iimod',
-      body: 'The script checks the SHA256 first, then uses sudo to put it in /usr/local/bin. Linux x86_64.',
-    },
-    {
-      title: 'Paste a module’s command',
-      body: 'Open any module to get its command. If an install fails halfway it rolls back, so the desktop keeps working.',
-    },
-    {
-      title: 'Run reapply after a desktop update',
-      body: 'A dots-hyprland update wipes modules. `iimod reapply` puts them all back.',
-    },
-  ],
+  installNeeds: 'Linux x86_64. Uses sudo.',
+  installReapply: 'After a desktop update, `iimod reapply` brings the modules back.',
   readInstaller: 'Read the script',
   terminalLabel: 'Real iimod output',
-  patchTitle: 'iimod stops before it changes a desktop file',
-  patchLead: (n: number, total: number) =>
-    `${n} of the ${total} modules add a few lines to the desktop’s own files. Without \`--allow-patches\` they do not install.`,
-  patchBody:
-    'Every added block is marked. Uninstalling removes just those blocks, and the file is back to what it was.',
+  patchTitle: 'Desktop files change only if you agree',
+  patchLead: (n: number) => `${n} modules do. Uninstalling restores the files.`,
   patchFileLabel: 'What Battery Trend adds to BatteryIndicator.qml',
   readPatchDocs: 'Read about permissions',
-  developTitle: 'Write your own module in one QML file',
-  developLead:
-    '`iimod init` makes a template that already runs, `validate` checks it, and `install` puts it on your own desktop.',
+  developTitle: 'Write your own module',
   readDevelopGuide: 'Read the developer guide',
   readPublishGuide: 'See how to publish',
   developFileLabel: 'The bar.qml that iimod init writes',
@@ -221,10 +188,10 @@ const en_US: Strings = {
   docsDaily: 'Everyday use and updates',
   docsDevelop: 'Write a module',
   docsPublish: 'Publish a module',
-  footerLegal: 'A community project under the MIT license, not affiliated with end-4’s dots-hyprland.',
+  footerLegal: 'MIT license. Not affiliated with end-4.',
   footerRepo: 'Source code',
   footerSpec: 'Module spec',
-  footerPhotos: 'Wallpaper photographers and licenses',
+  footerPhotos: 'Wallpaper credits',
 }
 
 const dictionaries: Record<Locale, Strings> = { zh_TW, en_US }

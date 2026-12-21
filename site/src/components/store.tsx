@@ -29,7 +29,6 @@ export function Store({
           <h2>
             <Phrases text={t.storeTitle} />
           </h2>
-          <p className="lead">{t.storeLead}</p>
           <div className="chips" role="group" aria-label={t.filterLabel}>
             {[null, ...CATEGORIES].map((entry) => (
               <button
@@ -69,7 +68,6 @@ export function Store({
                     </span>
                     <span className="card__text">
                       <span className="card__name">{module.name[locale]}</span>
-                      <span className="card__tag">{content.tag[locale]}</span>
                     </span>
                   </a>
                 </li>
@@ -87,7 +85,7 @@ export function Store({
                   <a className="row" {...moduleLink(module.id)}>
                     <span className="card__name">{module.name[locale]}</span>
                     <span className="card__tag">
-                      {moduleContent(module.id)?.tag[locale] ?? module.description[locale]}
+                      {moduleContent(module.id)?.about[locale] ?? module.description[locale]}
                     </span>
                   </a>
                 </li>

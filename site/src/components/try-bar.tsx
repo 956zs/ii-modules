@@ -56,12 +56,9 @@ export function TryBar({
     <section className="section try" id="try">
       <div className="wrap">
         <div className="try__head">
-          <div>
-            <h2>
-              <Phrases text={t.tryTitle} />
-            </h2>
-            <p className="lead">{t.tryLead}</p>
-          </div>
+          <h2>
+            <Phrases text={t.tryTitle} />
+          </h2>
           <div className="chips" role="group" aria-label={t.tryModules}>
             {choices.map((module) => {
               const on = picked.includes(module.id)

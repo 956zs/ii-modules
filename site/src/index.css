@@ -606,16 +606,8 @@ html.m-enter .hero__card .actions {
 .store__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 32px;
-  align-items: end;
-}
-.store__head .chips {
-  grid-row: 1 / 3;
-  grid-column: 2;
-}
-.store__head .lead {
-  max-width: none;
-  margin-top: 10px;
+  gap: 20px 32px;
+  align-items: center;
 }
 .chips {
   display: flex;
@@ -667,7 +659,7 @@ html.m-enter .hero__card .actions {
   display: grid;
   justify-items: center;
   align-items: center;
-  height: 308px;
+  height: 348px;
   overflow: clip;
   background: var(--md-primary-container);
 }
@@ -1000,7 +992,7 @@ p code {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 20px var(--gutter);
-  align-items: end;
+  align-items: center;
 }
 .try__head > :first-child {
   grid-column: 1 / span 5;
@@ -1012,7 +1004,7 @@ p code {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 16px;
-  min-height: calc(100svh - var(--bar) - 48px - 72px - 148px);
+  min-height: calc(100svh - var(--bar) - 48px - 72px - 122px);
   margin-top: 24px;
   padding: 16px;
   border-radius: var(--r-block);
@@ -1085,18 +1077,12 @@ p code {
 }
 
 /* ---- Install ---- */
-.steps {
-  display: grid;
-  gap: 32px;
-  margin-top: 32px;
+.install {
+  margin-top: 28px;
 }
-.steps p {
-  margin-top: 8px;
-  font-size: 1.0625rem;
-  color: var(--md-on-surface-variant);
-}
-.steps .command {
+.install p {
   margin-top: 14px;
+  color: var(--md-on-surface-variant);
 }
 
 /* ---- Footer ---- */
@@ -1245,11 +1231,6 @@ p code {
   }
   .desk__commands .code {
     width: 100%;
-  }
-  .store__head .chips {
-    grid-row: auto;
-    grid-column: auto;
-    margin-top: 20px;
   }
   .detail__panel {
     grid-template-columns: minmax(0, 1fr);

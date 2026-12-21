@@ -23,27 +23,17 @@ export function InstallGuide() {
     <section className="section" id="install">
       <div className="wrap split">
         <div className="split__text">
-          <h2>
-            <Phrases text={t.installTitle} />
-          </h2>
-          <ol className="steps">
-            {t.installSteps.map((step, index) => (
-              <li key={step.title}>
-                <h3>{step.title}</h3>
-                <p>
-                  <Prose text={step.body} />
-                </p>
-                {index === 0 ? (
-                  <>
-                    <Command value={INSTALL_IIMOD_COMMAND} />
-                    <a className="link" href="/install-iimod.sh">
-                      {t.readInstaller}
-                    </a>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+          <h2>{t.installIimod}</h2>
+          <div className="install">
+            <Command value={INSTALL_IIMOD_COMMAND} />
+            <p>{t.installNeeds}</p>
+            <a className="link" href="/install-iimod.sh">
+              {t.readInstaller}
+            </a>
+          </div>
+          <p className="lead">
+            <Prose text={t.installReapply} />
+          </p>
         </div>
         <div className="split__visual frame">
           <WallpaperImage wallpaper={wallpaper} sizes={FRAME_SIZES} />
@@ -64,9 +54,8 @@ export function PatchGuide({ modules }: { modules: RegistryModule[] }) {
             <Phrases text={t.patchTitle} />
           </h2>
           <p className="lead">
-            <Prose text={t.patchLead(modules.filter((module) => module.tierB).length, modules.length)} />
+            {t.patchLead(modules.filter((module) => module.tierB).length)}
           </p>
-          <p className="lead">{t.patchBody}</p>
           <a className="btn" href={`${docsUrl(locale)}reference/capabilities`}>
             {t.readPatchDocs}
           </a>
@@ -91,9 +80,6 @@ export function DevelopGuide() {
           <h2>
             <Phrases text={t.developTitle} />
           </h2>
-          <p className="lead">
-            <Prose text={t.developLead} />
-          </p>
           <div className="actions">
             <a className="btn" href={`${docsUrl(locale)}guide/develop`}>
               {t.readDevelopGuide}

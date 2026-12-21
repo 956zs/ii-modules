@@ -62,7 +62,7 @@ test('store copy covers exactly the first-party modules, in both languages', asy
   assert.deepEqual(Object.keys(MODULE_CONTENT).sort(), Array.from(catalog, (module) => module.id).sort())
   for (const [id, content] of Object.entries(MODULE_CONTENT)) {
     assert.ok(CATEGORIES.includes(content.category), id)
-    for (const field of ['tag', 'about', 'where']) {
+    for (const field of ['about', 'where']) {
       for (const locale of ['zh_TW', 'en_US']) assert.ok(content[field][locale].trim(), `${id}.${field}.${locale}`)
     }
   }
