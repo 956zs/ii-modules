@@ -47,6 +47,8 @@ edit("modules/ii/bar/BarContent.qml", (s) => {
     s = s.replace(new RegExp("(\\n *id: " + id + "\\n)"), `$1            Component.onCompleted: SnapReg.put("${n}", ${id})\n`);
   return s.replace("Item { // Bar content region\n    id: root\n", 'Item { // Bar content region\n    id: root\n    Component.onCompleted: SnapReg.put("bar", root)\n');
 });
+edit("modules/common/widgets/NotificationGroup.qml", (s) => s.replace("        id: background\n", '        id: background\n        Component.onCompleted: if (root.popup) SnapReg.put("popup-reply", background)\n'));
+edit("modules/common/widgets/NotificationItem.qml", (s) => s.replace("layer.enabled: true", "layer.enabled: false")); // the same mask shader
 edit("mod/iimp/BarSlot.qml", (s) => s.replace("onStatusChanged: if (status === Loader.Error)", 'onLoaded: SnapReg.put("pill-" + modelData, item)\n                            onStatusChanged: if (status === Loader.Error)'));
 for (const f of readdirSync(`${root}/modules/common/widgets`)) {
   if (!/Button\.qml$/.test(f)) continue; // software renderer cannot run the mask shader

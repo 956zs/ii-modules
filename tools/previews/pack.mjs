@@ -15,6 +15,7 @@ const NAMES = {
   ScreentimePopup: 'screentime-popup',
   BatteryPopup: 'battery_trend-popup',
   OsuPopup: 'osu_indicator-popup',
+  'popup-reply': 'inline_reply-popup',
   'overlay-aula': 'aula_keys-overlay',
   'panel-memory': 'memory_center-panel',
   'panel-battery': 'battery_trend-panel',

@@ -2043,17 +2043,23 @@ fn uninstall_restores_files_only_the_victim_patched() {
     let w = World::new("uninstall-own-files");
     let keeper = w.make_module("keeper", serde_json::json!({}));
     w.expect(&["install", keeper.to_str().unwrap()], 0);
-    let before = w.hash_ii();
+    // The host sentinel records when it was written.
+    let hashes = || {
+        let mut map = w.hash_ii();
+        map.remove("mod/iimp/.iimp-host");
+        map
+    };
+    let before = hashes();
 
     let payload = w.make_module("solo_patcher", patches_on(&[EXTRA, NETWORK]));
     w.expect(
         &["install", payload.to_str().unwrap(), "--allow-patches"],
         0,
     );
-    assert_ne!(before[EXTRA.0], w.hash_ii()[EXTRA.0], "patched");
+    assert_ne!(before[EXTRA.0], hashes()[EXTRA.0], "patched");
 
     w.expect(&["uninstall", "solo_patcher"], 0);
-    assert_eq!(before, w.hash_ii(), "uninstall must be byte-clean");
+    assert_eq!(before, hashes(), "uninstall must be byte-clean");
     w.expect(&["verify"], 0);
 }
 

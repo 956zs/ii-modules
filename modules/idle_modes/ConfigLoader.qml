@@ -28,6 +28,11 @@ FileView {
     blockWrites: true
     atomicWrites: true
 
+    function clamp(value, low, high, fallback) {
+        const n = Math.round(Number(value));
+        return Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : fallback;
+    }
+
     onFileChanged: {
         root.materializing = true;
         reload();
@@ -41,6 +46,12 @@ FileView {
         // before clearing materializing, so invalid stored values are healed.
         if (!["off", "half", "full"].includes(adapterItem.mode))
             adapterItem.mode = "off";
+        // Same ranges as idle-mode-gate.sh, which clamps on its own too.
+        adapterItem.keepAwakeBatteryFloor = root.clamp(adapterItem.keepAwakeBatteryFloor, 0, 100, 20);
+        adapterItem.keepAwakeMaxAgeSecs = root.clamp(adapterItem.keepAwakeMaxAgeSecs, 15, 3600, 90);
+        adapterItem.keepAwakeRecheckSecs = root.clamp(adapterItem.keepAwakeRecheckSecs, 15, 600, 60);
+        adapterItem.keepAwakeMaxHoldMins = root.clamp(adapterItem.keepAwakeMaxHoldMins, 1, 1440, 120);
+        adapterItem.keepAwakeReleaseGraceSecs = root.clamp(adapterItem.keepAwakeReleaseGraceSecs, 15, 600, 45);
         root.materializing = false;
         if (root.owner)
             writeAdapter();
@@ -66,5 +77,23 @@ FileView {
         // "off": lock, screen off and suspend on idle; "half": lock and screen
         // off but never suspend; "full": no idle action at all.
         property string mode: "off"
+        // While androlink reports a call, camera or transfer (keep_awake in
+        // its status file), the gate script skips the idle suspend on AC, or
+        // on battery at or above this percent.
+        property int keepAwakeBatteryFloor: 20
+        // androlink's status file counts only when written within this many
+        // seconds (three of its 30 s heartbeats by default), or within three
+        // of the heartbeat_s the file names, whichever is longer.
+        property int keepAwakeMaxAgeSecs: 90
+        // While the idle suspend is held, the gate checks again this often
+        // and suspends once the hold no longer applies.
+        property int keepAwakeRecheckSecs: 60
+        // The gate holds the idle suspend for at most this many minutes per
+        // idle period, then suspends whatever androlink reports.
+        property int keepAwakeMaxHoldMins: 120
+        // When keep_awake empties during a hold (a call's mic or camera
+        // reconnecting), the gate suspends only once it stayed empty this
+        // many seconds.
+        property int keepAwakeReleaseGraceSecs: 45
     }
 }

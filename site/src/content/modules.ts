@@ -76,6 +76,15 @@ export const MODULE_CONTENT: Readonly<Record<string, ModuleContent>> = {
     where: { zh_TW: '快捷鍵叫出的面板', en_US: 'A panel opened by a hotkey' },
     shots: ['discord_notifs-panel'],
   },
+  inline_reply: {
+    category: 'notify',
+    about: {
+      zh_TW: 'KDE Connect 之類能回覆的通知，不用開 App 就能回。',
+      en_US: 'Answer notifications that take a reply, such as KDE Connect, without opening the app.',
+    },
+    where: { zh_TW: '通知彈窗、側欄', en_US: 'Notification popup, sidebar' },
+    shots: ['inline_reply-popup'],
+  },
   animation_tuner: {
     category: 'system',
     about: {
