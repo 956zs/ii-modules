@@ -31,15 +31,23 @@
       }
       .bar {
         position: absolute;
-        inset: 20px 32px auto;
+        inset: 0 0 auto;
         display: flex;
         align-items: center;
-        height: 72px;
-        padding: 0 14px 0 28px;
-        border-radius: 26px;
+        height: 76px;
+        padding: 0 32px;
         background: var(--md-surface-container-low);
         font-size: 28px;
         font-weight: 700;
+      }
+      .bar::after {
+        position: absolute;
+        inset: 100% 0 auto;
+        height: 30px;
+        background:
+          radial-gradient(circle at 100% 100%, transparent 29.5px, var(--md-surface-container-low) 30px) left / 30px 100% no-repeat,
+          radial-gradient(circle at 0 100%, transparent 29.5px, var(--md-surface-container-low) 30px) right / 30px 100% no-repeat;
+        content: '';
       }
       .bar img {
         height: 52px;
@@ -49,9 +57,9 @@
       }
       .popup {
         position: absolute;
-        top: 108px;
-        right: 48px;
-        height: 498px;
+        top: 92px;
+        right: 32px;
+        height: 506px;
       }
       .card {
         position: absolute;
