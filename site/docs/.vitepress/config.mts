@@ -145,15 +145,17 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
-    ['meta', { name: 'theme-color', content: '#a78bfa' }],
+    ['meta', { name: 'theme-color', content: '#ffb782' }],
+    // 沿用首頁選的桌布配色。
+    ['script', {}, "try{const w=localStorage.getItem('iimp-wallpaper');if(w)document.documentElement.dataset.wallpaper=w}catch{}"],
     // Open Graph（Discord/Telegram/FB 共用;爬蟲不跑 JS,必須是靜態標籤）。
     // og:title / og:description / og:url / og:locale 逐頁由 transformHead 生成。
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:site_name', content: 'IIMP' }],
+    ['meta', { property: 'og:site_name', content: 'ii-modules' }],
     ['meta', { property: 'og:image', content: `${SITE_ORIGIN}/og.png` }],
     ['meta', { property: 'og:image:width', content: '1200' }],
     ['meta', { property: 'og:image:height', content: '630' }],
-    ['meta', { property: 'og:image:alt', content: 'IIMP — 給 illogical-impulse 桌面的社群模塊協議' }],
+    ['meta', { property: 'og:image:alt', content: '沙丘桌布上的 illogical-impulse 桌面，bar 下方展開網速模塊' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     ['meta', { name: 'twitter:image', content: `${SITE_ORIGIN}/og.png` }],
   ],
