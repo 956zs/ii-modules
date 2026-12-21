@@ -1,0 +1,20 @@
+#!/bin/bash
+case "$*" in
+*euser*) cat <<'P'
+2101 demo 1843200 firefox
+2144 demo 1187840 Isolated Web Co
+3310 demo 1064960 osu!
+2207 demo 921600 code
+2650 demo 634880 Discord
+2718 demo 573440 krita
+1190 demo 409600 quickshell
+2811 demo 348160 spotify
+1102 demo 296960 Hyprland
+3012 demo 184320 kitty
+1300 demo 143360 xdg-desktop-por
+901 root 98304 Xwayland
+700 root 73728 systemd-journal
+1211 demo 65536 pipewire
+P
+;;
+esac

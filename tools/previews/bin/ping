@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "64 bytes from 192.0.2.1: icmp_seq=1 ttl=57 time=9.4 ms"
