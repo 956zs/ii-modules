@@ -19,6 +19,9 @@
       "capabilities": [],
       "requires": {},
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/bar/ActiveWindow.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/activewindow_fix",
       "docs": {
@@ -46,6 +49,10 @@
       "capabilities": [],
       "requires": {},
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/bar/BarContent.qml",
+        "modules/ii/bar/SysTray.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/adaptive_bar",
       "docs": {
@@ -73,11 +80,42 @@
       "capabilities": [],
       "requires": {},
       "tierB": false,
+      "patchedFiles": [],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/animation_tuner",
       "docs": {
         "zh_TW": "/docs/modules/animation_tuner",
         "en_US": "/docs/en/modules/animation_tuner"
+      }
+    },
+    {
+      "id": "aula_keys",
+      "name": {
+        "en_US": "AULA Key Overlay",
+        "zh_TW": "AULA 按鍵疊加層",
+        "zh_CN": "AULA 按键叠加层"
+      },
+      "description": {
+        "en_US": "Rhythm-game key overlay for the AULA WIN 60 HE keyboard: shows the configured keys as keycaps with live travel depth and actuation point, per-key press counts, total, KPS and peak KPS in a click-through corner overlay. A bar icon shows the overlay state at a glance and opens quick settings. Shows while an osu! map is played by default; reads aulactl feed, which runs only while the overlay is visible.",
+        "zh_TW": "AULA WIN 60 HE 鍵盤的音遊按鍵疊加層：在螢幕角落以不攔截點擊的方式顯示設定的按鍵鍵帽、即時鍵程深度與觸發點、每鍵次數、總數、KPS 與最高 KPS。bar 圖示可一眼看出疊加層狀態，點開是快速設定。預設只在打 osu! 圖時出現；資料來自 aulactl feed，只在疊加層顯示時執行。",
+        "zh_CN": "AULA WIN 60 HE 键盘的音游按键叠加层：在屏幕角落以不拦截点击的方式显示设置的按键键帽、实时键程深度与触发点、每键次数、总数、KPS 与最高 KPS。bar 图标可一眼看出叠加层状态，点开是快速设置。默认只在打 osu! 图时出现；数据来自 aulactl feed，只在叠加层显示时运行。"
+      },
+      "sourceVersion": "1.2.0",
+      "authors": [
+        "nlcat"
+      ],
+      "license": "MIT",
+      "capabilities": [
+        "exec"
+      ],
+      "requires": {},
+      "tierB": false,
+      "patchedFiles": [],
+      "origin": "https://ii.n1cat.xyz/index.json",
+      "repo": "https://github.com/956zs/ii-modules/tree/main/modules/aula_keys",
+      "docs": {
+        "zh_TW": "/docs/modules/aula_keys",
+        "en_US": "/docs/en/modules/aula_keys"
       }
     },
     {
@@ -92,7 +130,7 @@
         "zh_TW": "整合進 stock 電池指示器的長期電量趨勢與分析。原生彈窗會被本模塊的資訊超集取代，點擊 stock 電量環直接開啟詳情面板；側欄磁貼可在編輯模式加入，可選 bar 趨勢線預設關閉。",
         "zh_CN": "集成进 stock 电池指示器的长期电量趋势与分析。原生弹窗会被本模块的信息超集替代，点击 stock 电量环直接打开详情面板；侧栏磁贴可在编辑模式添加，可选 bar 趋势线默认关闭。"
       },
-      "sourceVersion": "1.3.0",
+      "sourceVersion": "1.3.1",
       "authors": [
         "nlcat"
       ],
@@ -102,6 +140,11 @@
       ],
       "requires": {},
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/bar/BatteryIndicator.qml",
+        "modules/ii/sidebarRight/quickToggles/androidStyle/AndroidToggleDelegateChooser.qml",
+        "modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/battery_trend",
       "docs": {
@@ -129,11 +172,43 @@
       "capabilities": [],
       "requires": {},
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/bar/BarContent.qml",
+        "modules/ii/bar/ClockWidgetPopup.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/clock_popup_slim",
       "docs": {
         "zh_TW": "/docs/modules/clock_popup_slim",
         "en_US": "/docs/en/modules/clock_popup_slim"
+      }
+    },
+    {
+      "id": "discord_notifs",
+      "name": {
+        "en_US": "Discord Notifications",
+        "zh_TW": "Discord 通知面板",
+        "zh_CN": "Discord 通知面板"
+      },
+      "description": {
+        "en_US": "A recent-Discord-notifications panel with All, DM, Server and Other tabs, opened over IPC so a hotkey or tablet button can toggle it. Reads the shell's own notification history (live and persisted); it never contacts Discord.",
+        "zh_TW": "顯示近期 Discord 通知的浮動面板，分「全部、私訊、伺服器、其他」四個分頁，透過 IPC 開關，可綁熱鍵或繪圖板按鈕。資料來自 shell 自己的通知歷史（即時加上已保存的），不會連到 Discord。",
+        "zh_CN": "显示近期 Discord 通知的浮动面板，分“全部、私信、服务器、其他”四个标签页，通过 IPC 开关，可绑定热键或数位板按钮。数据来自 shell 自己的通知历史（实时加已保存的），不会连接 Discord。"
+      },
+      "sourceVersion": "1.0.3",
+      "authors": [
+        "nlcat"
+      ],
+      "license": "MIT",
+      "capabilities": [],
+      "requires": {},
+      "tierB": false,
+      "patchedFiles": [],
+      "origin": "https://ii.n1cat.xyz/index.json",
+      "repo": "https://github.com/956zs/ii-modules/tree/main/modules/discord_notifs",
+      "docs": {
+        "zh_TW": "/docs/modules/discord_notifs",
+        "en_US": "/docs/en/modules/discord_notifs"
       }
     },
     {
@@ -156,6 +231,10 @@
       "capabilities": [],
       "requires": {},
       "tierB": true,
+      "patchedFiles": [
+        "services/Idle.qml",
+        "modules/common/models/quickToggles/IdleInhibitorToggle.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/idle_modes",
       "docs": {
@@ -197,6 +276,11 @@
         ]
       },
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/bar/BarContent.qml",
+        "modules/ii/verticalBar/VerticalBarContent.qml",
+        "modules/ii/bar/SysTray.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/indicator_tools",
       "docs": {
@@ -237,6 +321,10 @@
         ]
       },
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/sidebarRight/quickToggles/androidStyle/AndroidToggleDelegateChooser.qml",
+        "modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/memory_center",
       "docs": {
@@ -255,7 +343,7 @@
         "en_US": "Up/down bandwidth meter for the bar: live rates, DNS ping, boot/today/month totals (whole-system and per-app), Bezier trend graphs with dynamic scale, and a per-app usage ranking (best-effort pktz eBPF payload estimate with nethogs fallback) in the hover popup. Reads /proc/net/dev; common tunnel and container interfaces are excluded by default, and per-app sources skip loopback and tailscale-range endpoints so they reconcile with the meter.",
         "zh_TW": "Bar 上下行流量計：即時速率、DNS ping、開機/本日/本月累計（全系統與 per-app）、動態刻度貝茲趨勢曲線、hover 彈窗含 per-app 佔用排行（優先使用 pktz eBPF payload 盡力估算，降級 nethogs）。預設排除常見隧道/容器介面；per-app 來源另外跳過 loopback 與 tailscale 範圍端點，使其與全系統流量計對帳。窄螢幕自動改用雙行緊湊版面。"
       },
-      "sourceVersion": "1.7.0",
+      "sourceVersion": "1.8.0",
       "authors": [
         "nlcat"
       ],
@@ -272,6 +360,7 @@
         ]
       },
       "tierB": false,
+      "patchedFiles": [],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/network_traffic",
       "docs": {
@@ -299,6 +388,7 @@
       "capabilities": [],
       "requires": {},
       "tierB": false,
+      "patchedFiles": [],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/osu_indicator",
       "docs": {
@@ -327,6 +417,10 @@
       ],
       "requires": {},
       "tierB": true,
+      "patchedFiles": [
+        "modules/ii/sidebarRight/quickToggles/androidStyle/AndroidToggleDelegateChooser.qml",
+        "modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml"
+      ],
       "origin": "https://ii.n1cat.xyz/index.json",
       "repo": "https://github.com/956zs/ii-modules/tree/main/modules/screentime",
       "docs": {

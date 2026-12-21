@@ -30,6 +30,12 @@ function validateLocalized(value, field, source) {
   }
 }
 
+/** Stock files a module edits, each once, in manifest order. */
+export function patchedFiles(patches) {
+  if (!Array.isArray(patches)) return []
+  return [...new Set(patches.map((patch) => patch?.file).filter((file) => typeof file === 'string'))]
+}
+
 export function moduleFromManifest(manifest, directoryName, source = 'module.json') {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     throw new Error(`${source}: manifest must be an object`)
@@ -62,6 +68,7 @@ export function moduleFromManifest(manifest, directoryName, source = 'module.jso
     capabilities: manifest.capabilities,
     requires: manifest.requires ?? {},
     tierB: Array.isArray(manifest.patches) && manifest.patches.length > 0,
+    patchedFiles: patchedFiles(manifest.patches),
     origin: RELEASE_INDEX,
     repo:
       typeof manifest.homepage === 'string' && manifest.homepage

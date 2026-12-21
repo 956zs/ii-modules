@@ -12,6 +12,8 @@ export interface RegistryModule {
   authors: string[]
   license: string
   tierB: boolean
+  /** Stock files the module edits; empty for slot-only modules. */
+  patchedFiles: string[]
   capabilities: string[]
   requires: Record<string, unknown>
   origin: string

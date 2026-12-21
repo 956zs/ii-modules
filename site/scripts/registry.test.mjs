@@ -24,6 +24,7 @@ function moduleRecord(overrides = {}) {
     authors: ['Tester'],
     license: 'MIT',
     tierB: false,
+    patchedFiles: [],
     capabilities: [],
     requires: {},
     origin: 'https://example.invalid/index.json',
@@ -48,6 +49,12 @@ test('parseRegistry rejects cached module records missing localized names', asyn
     () => parseRegistry({ modules: [moduleRecord({ name: undefined })] }),
     /unsupported or incomplete schema/,
   )
+})
+
+test('parseRegistry requires the patched stock files', async () => {
+  const parseRegistry = await loadParseRegistry()
+  assert.throws(() => parseRegistry({ modules: [moduleRecord({ patchedFiles: undefined })] }), /incomplete schema/)
+  assert.throws(() => parseRegistry({ modules: [moduleRecord({ patchedFiles: [''] })] }), /incomplete schema/)
 })
 
 test('parseRegistry rejects obsolete and incomplete top-level shapes', async () => {

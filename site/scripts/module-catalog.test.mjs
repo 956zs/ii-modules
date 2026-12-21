@@ -8,6 +8,7 @@ import {
   loadModuleCatalog,
   moduleDocPaths,
   moduleFromManifest,
+  patchedFiles,
   registryJson,
   rewriteModuleLinks,
 } from './module-catalog.mjs'
@@ -47,6 +48,13 @@ test('moduleFromManifest derives Tier B and repository docs metadata', () => {
   assert.equal(result.origin, 'https://ii.n1cat.xyz/index.json')
   assert.equal(result.docs.en_US, '/docs/en/modules/sample')
   assert.match(result.repo, /modules\/sample$/)
+})
+
+test('patchedFiles lists each stock file once, in manifest order', () => {
+  assert.deepEqual(patchedFiles([{ file: 'b.qml' }, { file: 'a.qml' }, { file: 'b.qml' }]), ['b.qml', 'a.qml'])
+  assert.deepEqual(patchedFiles([]), [])
+  assert.deepEqual(patchedFiles(undefined), [])
+  assert.deepEqual(patchedFiles([null, {}, { file: 3 }, { file: 'a.qml' }]), ['a.qml'])
 })
 
 test('moduleFromManifest rejects missing locales and directory mismatches', () => {
