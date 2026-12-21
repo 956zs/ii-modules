@@ -31,6 +31,10 @@
     "zh_TW": [420, 477],
     "en_US": [420, 462]
   },
+  "inline_reply-popup": {
+    "zh_TW": [390, 142],
+    "en_US": [390, 137]
+  },
   "memory_center-panel": {
     "zh_TW": [440, 446],
     "en_US": [440, 462]

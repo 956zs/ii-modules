@@ -646,6 +646,21 @@ html.m-enter .hero__card .actions {
   gap: 20px;
   margin-top: 28px;
 }
+/* Three in a row; a last row of one or two is filled by pairs. */
+@media (min-width: 1024px) {
+  .cards {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .cards li {
+    grid-column: span 2;
+  }
+  .cards li:nth-last-child(4):nth-child(3n + 1),
+  .cards li:nth-last-child(4):nth-child(3n + 1) ~ li,
+  .cards li:nth-last-child(2):nth-child(3n + 1),
+  .cards li:nth-last-child(2):nth-child(3n + 1) + li {
+    grid-column: span 3;
+  }
+}
 .card {
   display: flex;
   flex-direction: column;
@@ -666,11 +681,11 @@ html.m-enter .hero__card .actions {
 .cards li:is(:nth-child(9n + 2), :nth-child(9n + 4), :nth-child(9n + 9)) .card__stage {
   background: var(--md-secondary-container);
 }
-.cards li:is(:nth-child(9n + 3), :nth-child(9n + 5), :nth-child(9n + 7)) .card__stage {
+.cards li:is(:nth-child(9n + 3), :nth-child(9n + 5), :nth-child(9n + 7), :nth-child(10)) .card__stage {
   background: var(--md-tertiary-container);
 }
 .card__stage img {
-  max-width: calc(100% - 48px);
+  max-width: min(100% - 48px, 420px);
   border-radius: 18px;
   transition: scale 0.6s var(--ease);
 }
