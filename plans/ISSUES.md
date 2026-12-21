@@ -2,11 +2,9 @@
 
 ## battery_trend popup shows no drain for today (2026-12-22)
 
-- 🟡 P2: "Today used" in the popup is always "—". `bar.qml` and `StockBatteryPopup.qml` create
-  `BatteryLogic` with `sampling: false`, and `loadFromBlob(false)` does not take `cur.d` from the
-  history, so `computeStats()` returns `dis: 0`. The panel in `main.qml` samples itself and is
-  right. Fix: take `cur` for display in reader mode too (`flush()` already refuses to write there),
-  add a test, and redraw the site pictures with `tools/previews/render.sh` after installing it.
+- ✅ P2 fixed in 1.3.2: "Today used" in the popup was always "—". `bar.qml` and `StockBatteryPopup.qml`
+  run `BatteryLogic` with `sampling: false`, and that mode skipped the day in progress when it loaded
+  the history. Readers now take it as well; `flush()` still refuses to write there.
 
 ## Module i18n consistency
 

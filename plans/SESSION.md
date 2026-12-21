@@ -15,6 +15,12 @@ Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
 - ✅ `tools/previews/`: redraws all module pictures from an isolated offscreen
   copy of the shell with demo data.
 - ✅ Docs named `iimod remove`, which does not exist; now `iimod uninstall`.
+- ✅ Page copy cut down after owner review.
+- ✅ battery_trend 1.3.2: the popup shows today's drain; regression test in
+  `modules/battery_trend/tests/`. Installed live together with osu_indicator
+  1.0.1 and discord_notifs 1.0.3; `iimod verify` all intact. Pictures redrawn.
+- ⏳ After merge: release battery_trend 1.3.2, network_traffic 1.8.0 and
+  discord_notifs 1.0.3 (source is ahead of the site's index).
 - ⏳ Next: store spec (A + C) and `iimod install <id>` / `catalog.json`.
 
 ## 2026-11-16 discord_notifs 1.0.3 (PR #42)
