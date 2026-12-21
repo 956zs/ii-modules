@@ -14,7 +14,7 @@ iimod info <id>         # 單一模塊詳細資訊
 iimod enable <id>       # 啟用
 iimod disable <id>      # 停用(不解除安裝)
 iimod verify            # 核對安裝狀態與檔案完整性
-iimod remove <id>       # 解除安裝
+iimod uninstall <id>    # 解除安裝
 ```
 
 ## 更新模塊
