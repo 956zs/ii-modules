@@ -17,6 +17,7 @@ use crate::paths;
 use crate::pkg;
 use crate::qs;
 use crate::registry::{self, ModuleState, Registry};
+use crate::store;
 use crate::translations;
 
 pub(crate) struct Payload {
@@ -232,14 +233,55 @@ pub(crate) const HOST_FILES: [&str; 4] = [
     "shell.qml",
 ];
 
+/// A block in a stock file that no installed module accounts for.
+pub(crate) struct Leftover {
+    pub file: String,
+    pub owner: String,
+}
+
+/// Blocks left by a module that is gone, or that no longer patches the file.
+/// iimod up to 1.5.0 left them on uninstall and upgrade. A file whose fences do
+/// not parse is skipped: it cannot be recomposed.
+pub(crate) fn leftover_patches(registry: &Registry) -> Vec<Leftover> {
+    let ii = paths::ii_root();
+    let mut found = Vec::new();
+    for file in store::pristine_files() {
+        let Ok(current) = std::fs::read_to_string(ii.join(&file)) else {
+            continue;
+        };
+        let Ok((_, blocks)) = patch::strip(&current) else {
+            continue;
+        };
+        let mut owners: Vec<String> = blocks
+            .into_iter()
+            .map(|block| block.owner)
+            .filter(|owner| owner != "host")
+            .filter(|owner| {
+                !registry
+                    .get(owner)
+                    .is_some_and(|module| module.patch_records.contains_key(&file))
+            })
+            .collect();
+        owners.sort();
+        owners.dedup();
+        found.extend(owners.into_iter().map(|owner| Leftover {
+            file: file.clone(),
+            owner,
+        }));
+    }
+    found
+}
+
 /// Every stock file needing recomposition: the four required host files, the
 /// optional vertical-bar host target (only when the stock tree has it — older
-/// dots revisions do not, and its absence must not fail anything), plus all
-/// module patch targets.
+/// dots revisions do not, and its absence must not fail anything), all module
+/// patch targets, and files with leftover blocks. When `registry` already lacks
+/// a removed or replaced module, pass the registry from before as `previous`:
+/// its files must be recomposed too, or that module's blocks stay in them.
 pub(crate) fn all_stock_targets(
     host: &HostBundle,
     registry: &Registry,
-    extra: &[String],
+    previous: Option<&Registry>,
 ) -> Vec<String> {
     let mut files: Vec<String> = host
         .patches
@@ -248,7 +290,15 @@ pub(crate) fn all_stock_targets(
         .map(|stored| stored.target.clone())
         .collect();
     files.extend(registry.all_patched_files());
-    files.extend(extra.iter().cloned());
+    let ii = paths::ii_root();
+    files.extend(
+        previous
+            .map(Registry::all_patched_files)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|rel| ii.join(rel).is_file()),
+    );
+    files.extend(leftover_patches(registry).into_iter().map(|l| l.file));
     files.sort();
     files.dedup();
     // Safe live-reload order: shell.qml last.
@@ -257,19 +307,19 @@ pub(crate) fn all_stock_targets(
     files
 }
 
-/// Recompose every affected stock file (host files + all patch targets) from
-/// the registry's surviving patch sets. Dry-runs all files before writing any.
+/// Recompose `targets` (see `all_stock_targets`) from the registry's surviving
+/// patch sets. Dry-runs all files before writing any. A caller that can roll back
+/// passes the list it backed up, so nothing is written that has no backup.
 pub(crate) fn recompose_all(
     host: &HostBundle,
     registry: &Registry,
-    write: bool,
+    targets: &[String],
 ) -> Result<Vec<String>> {
     let ii = paths::ii_root();
-    let targets = all_stock_targets(host, registry, &[]);
     let mut planned: Vec<(PathBuf, String)> = Vec::new();
     let mut touched = Vec::new();
 
-    for rel in &targets {
+    for rel in targets {
         let target = ii.join(rel);
         if !target.exists() {
             if HOST_FILES.contains(&rel.as_str()) {
@@ -285,10 +335,8 @@ pub(crate) fn recompose_all(
             touched.push(rel.clone());
         }
     }
-    if write {
-        for (target, composed) in planned {
-            std::fs::write(target, composed)?;
-        }
+    for (target, composed) in planned {
+        std::fs::write(target, composed)?;
     }
     Ok(touched)
 }

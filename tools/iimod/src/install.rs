@@ -165,7 +165,8 @@ fn prepare_install(
     {
         eprintln!("note: this package carries no update origin — `iimod update` will not cover it");
     }
-    dry_run_stock_composition(host, &next)?;
+    let stock_targets = all_stock_targets(host, &next, Some(&registry));
+    dry_run_stock_composition(host, &next, &stock_targets)?;
     let previous_dicts = translations::load_registry_dicts(&registry)?;
     let module_dicts = translations::load_module_dicts(&candidate.payload.dir)?;
     let translation_locales: Vec<String> =
@@ -173,7 +174,6 @@ fn prepare_install(
             .into_iter()
             .collect();
     translations::validate_live_locales(translation_locales.iter().cloned())?;
-    let stock_targets = all_stock_targets(host, &next, &[]);
     let module_dir = paths::mod_root().join(&candidate.manifest.id);
 
     Ok(Some(PreparedInstall {
@@ -276,13 +276,17 @@ fn registry_with_candidate(
     Ok(next)
 }
 
-fn dry_run_stock_composition(host: &HostBundle, registry: &Registry) -> Result<()> {
+fn dry_run_stock_composition(
+    host: &HostBundle,
+    registry: &Registry,
+    targets: &[String],
+) -> Result<()> {
     let ii = paths::ii_root();
-    for rel in all_stock_targets(host, registry, &[]) {
-        let target = ii.join(&rel);
+    for rel in targets {
+        let target = ii.join(rel);
         if target.exists() {
             let current = std::fs::read_to_string(&target)?;
-            patch::recompose(&current, &full_patch_set(host, registry, &rel, None))?;
+            patch::recompose(&current, &full_patch_set(host, registry, rel, None))?;
         } else if HOST_FILES.contains(&rel.as_str()) {
             return Err(bail(exit::STATE, format!("stock file missing: {rel}")));
         } else {
@@ -359,7 +363,7 @@ fn apply_install_mutation(prepared: &mut PreparedInstall, host: &HostBundle) -> 
     stage_module_payload(prepared)?;
     refresh_pristine_snapshots(prepared)?;
     hostpatch::ensure_host(host, &|rel| prepared.next.patches_for_file(rel))?;
-    recompose_all(host, &prepared.next, true)?;
+    recompose_all(host, &prepared.next, &prepared.stock_targets)?;
     hostpatch::write_module_imports(&module_import_ids(&prepared.next))?;
     merge_install_translations(prepared)?;
     Ok(())

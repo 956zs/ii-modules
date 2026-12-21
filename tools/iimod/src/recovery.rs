@@ -32,7 +32,8 @@ pub fn cmd_repair(id: Option<&str>) -> Result<()> {
     restore_one_module(id, &registry)?;
     hostpatch::ensure_host(mutation.host(), &|rel| registry.patches_for_file(rel))?;
     hostpatch::write_module_imports(&module_import_ids(&registry))?;
-    recompose_all(mutation.host(), &registry, true)?;
+    let targets = all_stock_targets(mutation.host(), &registry, None);
+    recompose_all(mutation.host(), &registry, &targets)?;
     mutation.activate_after_host_write()?;
     write_index_projection(&registry)?;
     let _ = qs::trigger_reload();
@@ -88,7 +89,7 @@ pub fn cmd_reapply() -> Result<()> {
             return Err(error);
         }
     };
-    let stock_targets = all_stock_targets(mutation.host(), &registry, &[]);
+    let stock_targets = all_stock_targets(mutation.host(), &registry, None);
     let module_ids: Vec<String> = registry
         .modules
         .iter()
@@ -115,14 +116,14 @@ pub fn cmd_reapply() -> Result<()> {
     }
     let result = (|| {
         if registry.modules.is_empty() {
-            reapply_empty_registry(&registry, &mutation)?;
+            reapply_empty_registry(&registry, &mutation, &stock_targets)?;
             return Ok(Vec::new());
         }
         let mut issues = probe_modules(&mut registry, &order, &ii);
-        refresh_pristine_snapshots(mutation.host(), &registry, &ii)?;
+        refresh_pristine_snapshots(&stock_targets, &ii)?;
         restore_surviving_payloads(&mut registry, &order, &mut issues)?;
         recompose_surviving_patches(mutation.host(), &mut registry, &mut issues)?;
-        recompose_all(mutation.host(), &registry, true)?;
+        recompose_all(mutation.host(), &registry, &stock_targets)?;
         remerge_translations(&previous_registry, &previous_dicts, &mut registry)?;
         commit_reapply(&mut registry, &mutation)?;
         Ok(issues)
@@ -273,10 +274,12 @@ fn restore_one_module(id: Option<&str>, registry: &Registry) -> Result<()> {
 fn reapply_empty_registry(
     registry: &Registry,
     mutation: &hoststate::MutationContext,
+    stock_targets: &[String],
 ) -> Result<()> {
     println!("no modules installed; ensuring host only if previously present");
     if registry.host_version.is_some() || paths::host_dir().exists() {
         hostpatch::ensure_host(mutation.host(), &|_| Vec::new())?;
+        recompose_all(mutation.host(), registry, stock_targets)?;
         mutation.activate_after_host_write()?;
     }
     Ok(())
@@ -361,13 +364,13 @@ fn reset_recovered_module(registry: &mut Registry, id: &str) {
     }
 }
 
-fn refresh_pristine_snapshots(host: &HostBundle, registry: &Registry, ii: &Path) -> Result<()> {
-    for rel in all_stock_targets(host, registry, &[]) {
-        let target = ii.join(&rel);
+fn refresh_pristine_snapshots(targets: &[String], ii: &Path) -> Result<()> {
+    for rel in targets {
+        let target = ii.join(rel);
         if target.exists() {
             let current = std::fs::read_to_string(&target)?;
             if let Ok((stripped, _)) = patch::strip(&current) {
-                store::refresh_pristine_snapshot(&rel, &stripped)?;
+                store::refresh_pristine_snapshot(rel, &stripped)?;
             }
         }
     }

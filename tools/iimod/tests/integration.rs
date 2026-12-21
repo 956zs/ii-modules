@@ -2017,3 +2017,164 @@ fn init_scaffolds_golden_master_configloader() {
     let payload = dir.join("my_widget");
     w.expect(&["validate", payload.to_str().unwrap()], 0);
 }
+
+/// Tier B manifest patching `file` once per anchor. `Extra.qml` and
+/// `Network.qml` carry no host patch, so only the module's own records name them.
+fn patches_on(files: &[(&str, &str)]) -> serde_json::Value {
+    let patches: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(file, anchor)| {
+            serde_json::json!({
+                "file": file,
+                "op": "insert-after",
+                "anchor": anchor,
+                "content": "    property bool patched: true\n"
+            })
+        })
+        .collect();
+    serde_json::json!({ "patches": patches })
+}
+
+const EXTRA: (&str, &str) = ("modules/common/Extra.qml", "// ExtraAnchor");
+const NETWORK: (&str, &str) = ("services/Network.qml", "materialSymbol");
+
+#[test]
+fn uninstall_restores_files_only_the_victim_patched() {
+    let w = World::new("uninstall-own-files");
+    let keeper = w.make_module("keeper", serde_json::json!({}));
+    w.expect(&["install", keeper.to_str().unwrap()], 0);
+    let before = w.hash_ii();
+
+    let payload = w.make_module("solo_patcher", patches_on(&[EXTRA, NETWORK]));
+    w.expect(
+        &["install", payload.to_str().unwrap(), "--allow-patches"],
+        0,
+    );
+    assert_ne!(before[EXTRA.0], w.hash_ii()[EXTRA.0], "patched");
+
+    w.expect(&["uninstall", "solo_patcher"], 0);
+    assert_eq!(before, w.hash_ii(), "uninstall must be byte-clean");
+    w.expect(&["verify"], 0);
+}
+
+#[test]
+fn uninstall_keeps_the_other_owner_of_a_shared_file() {
+    let w = World::new("uninstall-shared-file");
+    let one = w.make_module("one_patcher", patches_on(&[EXTRA]));
+    let two = w.make_module("two_patcher", patches_on(&[EXTRA]));
+    for payload in [&one, &two] {
+        w.expect(
+            &["install", payload.to_str().unwrap(), "--allow-patches"],
+            0,
+        );
+    }
+    w.expect(&["uninstall", "one_patcher"], 0);
+    let text = std::fs::read_to_string(w.ii().join(EXTRA.0)).unwrap();
+    assert!(!text.contains("one_patcher"), "victim gone: {text}");
+    assert!(
+        text.contains("iimp two_patcher/0"),
+        "survivor stays: {text}"
+    );
+    w.expect(&["verify"], 0);
+}
+
+#[test]
+fn upgrade_restores_files_the_new_version_no_longer_patches() {
+    let w = World::new("upgrade-drops-file");
+    let stock = std::fs::read_to_string(w.ii().join(NETWORK.0)).unwrap();
+    let payload = w.make_module("shrinking", patches_on(&[EXTRA, NETWORK]));
+    let install = ["install", payload.to_str().unwrap(), "--allow-patches"];
+    w.expect(&install, 0);
+
+    let mut next = patches_on(&[EXTRA]);
+    next["version"] = serde_json::json!("1.1.0");
+    w.make_module("shrinking", next);
+    w.expect(&install, 0);
+
+    assert_eq!(
+        stock,
+        std::fs::read_to_string(w.ii().join(NETWORK.0)).unwrap(),
+        "dropped file is stock again"
+    );
+    let extra = std::fs::read_to_string(w.ii().join(EXTRA.0)).unwrap();
+    assert!(extra.contains("iimp shrinking/0 v1.1.0"), "{extra}");
+    w.expect(&["verify"], 0);
+}
+
+/// A failed uninstall must put the victim's own files back, patches included.
+#[test]
+fn failed_uninstall_restores_the_victims_own_files() {
+    let w = World::new("uninstall-own-rollback");
+    let payload = w.make_module("solo_patcher", patches_on(&[EXTRA]));
+    w.expect(
+        &["install", payload.to_str().unwrap(), "--allow-patches"],
+        0,
+    );
+    let before = w.hash_ii();
+    // The registry is saved after the stock files are rewritten; a directory in
+    // place of its temporary file makes that step fail.
+    std::fs::create_dir(w.root.join("state/registry.json.tmp")).unwrap();
+
+    let out = w.run(&["uninstall", "solo_patcher"]);
+    assert_ne!(out.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("rolling back"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(before, w.hash_ii(), "every stock file is back as it was");
+}
+
+/// The last module can be the one that left blocks: `reapply` with nothing
+/// installed must clean them as well.
+#[test]
+fn reapply_without_modules_removes_leftovers() {
+    let w = World::new("empty-leftovers");
+    let payload = w.make_module("solo_patcher", patches_on(&[EXTRA]));
+    w.expect(
+        &["install", payload.to_str().unwrap(), "--allow-patches"],
+        0,
+    );
+    let target = w.ii().join(EXTRA.0);
+    let patched = std::fs::read_to_string(&target).unwrap();
+    w.expect(&["uninstall", "solo_patcher"], 0);
+    let stock = std::fs::read_to_string(&target).unwrap();
+    std::fs::write(&target, patched).unwrap();
+    w.expect(&["reapply"], 0);
+    assert_eq!(stock, std::fs::read_to_string(&target).unwrap());
+}
+
+/// iimod up to 1.5.0 left these blocks behind. `verify` must name them and
+/// `repair` must remove them, without touching the user's own edits.
+#[test]
+fn leftovers_of_older_uninstalls_are_reported_and_repaired() {
+    let w = World::new("old-leftovers");
+    let keeper = w.make_module("keeper", serde_json::json!({}));
+    w.expect(&["install", keeper.to_str().unwrap()], 0);
+    let payload = w.make_module("solo_patcher", patches_on(&[EXTRA]));
+    w.expect(
+        &["install", payload.to_str().unwrap(), "--allow-patches"],
+        0,
+    );
+    let target = w.ii().join(EXTRA.0);
+    let patched = std::fs::read_to_string(&target).unwrap();
+    w.expect(&["uninstall", "solo_patcher"], 0);
+    let edited = std::fs::read_to_string(&target).unwrap() + "// my own line\n";
+    std::fs::write(&target, patched + "// my own line\n").unwrap();
+
+    let out = w.expect(&["verify"], 7);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(EXTRA.0) && stdout.contains("solo_patcher"),
+        "{stdout}"
+    );
+
+    w.expect(&["repair"], 0);
+    assert_eq!(edited, std::fs::read_to_string(&target).unwrap());
+    w.expect(&["verify"], 0);
+
+    // A dots update may delete the file: no command may trip over that.
+    std::fs::remove_file(&target).unwrap();
+    w.expect(&["repair"], 0);
+    w.expect(&["verify"], 0);
+}
