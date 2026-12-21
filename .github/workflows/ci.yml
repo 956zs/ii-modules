@@ -63,3 +63,25 @@ jobs:
           bash -n tools/release/*.sh
           tools/release/test-contracts.sh
           tools/release/test-publish.sh
+
+  # Same install and build as pages.yml, so a broken site fails here, not after the merge.
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Build
+        working-directory: site
+        run: npm run build
