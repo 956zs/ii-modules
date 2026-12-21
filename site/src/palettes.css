@@ -1,0 +1,95 @@
+/* Material You colours of each wallpaper, made with `matugen image <file> -m dark`,
+   the same way the shell colours itself. See tools/previews/README.md. */
+:root,
+[data-wallpaper='dune'] {
+  --md-primary: #ffb782;
+  --md-on-primary: #4f2500;
+  --md-primary-container: #6d390a;
+  --md-on-primary-container: #ffdcc5;
+  --md-secondary-container: #5b412f;
+  --md-on-secondary-container: #ffdcc5;
+  --md-tertiary: #c7ca95;
+  --md-on-tertiary: #30330b;
+  --md-tertiary-container: #464920;
+  --md-on-tertiary-container: #e3e6af;
+  --md-background: #19120d;
+  --md-on-surface: #f0dfd6;
+  --md-on-surface-variant: #d6c3b7;
+  --md-surface-container-lowest: #140d08;
+  --md-surface-container-low: #221a14;
+  --md-surface-container: #261e18;
+  --md-surface-container-high: #312822;
+  --md-surface-container-highest: #3c332d;
+  --md-outline: #9f8d83;
+  --md-outline-variant: #52443b;
+  --md-error: #ffb4ab;
+}
+[data-wallpaper='tea'] {
+  --md-primary: #a1d399;
+  --md-on-primary: #0b390f;
+  --md-primary-container: #245023;
+  --md-on-primary-container: #bdf0b3;
+  --md-secondary-container: #3b4b38;
+  --md-on-secondary-container: #d6e8ce;
+  --md-tertiary: #a0cfd4;
+  --md-on-tertiary: #00363b;
+  --md-tertiary-container: #1e4d52;
+  --md-on-tertiary-container: #bcebf0;
+  --md-background: #10140f;
+  --md-on-surface: #e0e4db;
+  --md-on-surface-variant: #c2c8bd;
+  --md-surface-container-lowest: #0b0f0a;
+  --md-surface-container-low: #191d17;
+  --md-surface-container: #1d211b;
+  --md-surface-container-high: #272b25;
+  --md-surface-container-highest: #323630;
+  --md-outline: #8c9388;
+  --md-outline-variant: #424940;
+  --md-error: #ffb4ab;
+}
+[data-wallpaper='ice'] {
+  --md-primary: #80d4da;
+  --md-on-primary: #00363a;
+  --md-primary-container: #004f54;
+  --md-on-primary-container: #9cf0f7;
+  --md-secondary-container: #324b4d;
+  --md-on-secondary-container: #cce8ea;
+  --md-tertiary: #b6c7ea;
+  --md-on-tertiary: #20314c;
+  --md-tertiary-container: #374764;
+  --md-on-tertiary-container: #d6e3ff;
+  --md-background: #0e1415;
+  --md-on-surface: #dde4e4;
+  --md-on-surface-variant: #bec8c9;
+  --md-surface-container-lowest: #090f10;
+  --md-surface-container-low: #161d1d;
+  --md-surface-container: #1a2121;
+  --md-surface-container-high: #252b2c;
+  --md-surface-container-highest: #303636;
+  --md-outline: #899393;
+  --md-outline-variant: #3f4849;
+  --md-error: #ffb4ab;
+}
+[data-wallpaper='tulip'] {
+  --md-primary: #ffb2b9;
+  --md-on-primary: #561d26;
+  --md-primary-container: #72333b;
+  --md-on-primary-container: #ffdadc;
+  --md-secondary-container: #5c3f42;
+  --md-on-secondary-container: #ffdadc;
+  --md-tertiary: #e8c08e;
+  --md-on-tertiary: #442b06;
+  --md-tertiary-container: #5d411b;
+  --md-on-tertiary-container: #ffddb6;
+  --md-background: #1a1112;
+  --md-on-surface: #f0dedf;
+  --md-on-surface-variant: #d7c1c2;
+  --md-surface-container-lowest: #140c0d;
+  --md-surface-container-low: #22191a;
+  --md-surface-container: #271d1e;
+  --md-surface-container-high: #312828;
+  --md-surface-container-highest: #3d3233;
+  --md-outline: #9f8c8d;
+  --md-outline-variant: #524344;
+  --md-error: #ffb4ab;
+}
