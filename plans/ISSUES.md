@@ -136,3 +136,10 @@
   current live stock regions into `$STATE/pristine` and new backups, so
   out-of-band debug edits to stock files survive recomposition. Strip them
   from live, pristine and backups by hand, then confirm with a pristine diff.
+
+## idle_modes androlink gate follow-ups (2026-11-17)
+
+- 🟡 P2: hypridle needs the line `on-resume = …/idle-mode-gate.sh resume` (README). A dots update
+  removes it; without it, input ends a held suspend only once the screens turn on.
+- 🟢 P3: a laptop whose battery driver did not load and that lists no `Mains` supply counts as a
+  desktop. A DMI `chassis_type` check would close it.

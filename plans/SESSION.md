@@ -1,3 +1,16 @@
+## 2026-12-22 merges, iimod 1.5.1 and module releases
+
+- ✅ #43 (site) and #39 (aula_keys 1.3.0) merged, #38 closed. The first deploy
+  failed on a lockfile from npm 12; #44 fixed it and CI now builds the site.
+- ✅ #45: `iimod` 1.5.1 cleans every file a removed or upgraded module patched.
+  Merged, **not published** (`tools/release/publish.sh cli --push`).
+- ✅ idle_modes 1.2.1 and inline_reply 1.0.0 taken from
+  `feat/androlink-keep-awake` without androlink_status; identical payloads.
+- ⏸ androlink_status and discord_presence stay on their branches until
+  `androlink` and `discord-rpc-proxy` are public.
+- ⏳ Release battery_trend 1.3.2, network_traffic 1.8.0, discord_notifs 1.0.3,
+  aula_keys 1.3.0, idle_modes 1.2.1 and inline_reply 1.0.0.
+
 ## 2026-12-22 module store prototype
 
 Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
