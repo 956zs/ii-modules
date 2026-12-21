@@ -1,5 +1,13 @@
 # Issues
 
+## battery_trend popup shows no drain for today (2026-12-22)
+
+- 🟡 P2: "Today used" in the popup is always "—". `bar.qml` and `StockBatteryPopup.qml` create
+  `BatteryLogic` with `sampling: false`, and `loadFromBlob(false)` does not take `cur.d` from the
+  history, so `computeStats()` returns `dis: 0`. The panel in `main.qml` samples itself and is
+  right. Fix: take `cur` for display in reader mode too (`flush()` already refuses to write there),
+  add a test, and redraw the site pictures with `tools/previews/render.sh` after installing it.
+
 ## Module i18n consistency
 
 - ✅ P1 resolved: Registry v2 translation ownership now records contributor references, preserves same-value sharers and user edits, validates immutable store references, and makes uninstall rollback transactional.

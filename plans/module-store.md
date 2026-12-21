@@ -2,12 +2,16 @@
 
 ## Status
 
-Prototype gate. Waiting for the owner to pick a layout. No product code has changed.
+Layout chosen. The website is redesigned on `proto/module-store` and not deployed. The store inside
+the shell has not been started; its spec comes next.
 
 ## Decisions (owner, 2026-12-22)
 
 - Stay low-profile: no public promotion, no posts on upstream issues, no open submissions for now.
 - Prototype first, spec after the layout is chosen.
+- Layout: A (workshop: image grid and full-page detail) for browsing, plus C (try it on the bar) on
+  the installed page. B is dropped.
+- The website's main visual is redesigned as well; the old page looked like generic AI output.
 - Keep the `iimod` engine. Rebuild what users see: browse, install, update, remove.
 
 ## Scope after the gate
@@ -17,7 +21,7 @@ Prototype gate. Waiting for the owner to pick a layout. No product code has chan
 | 0 | Merge and release the pending module branches |
 | 1 | `iimod install <id>`, `search`, `--json`; a new `catalog.json` |
 | 2 | The store inside Settings > Modules, and a repair prompt after a dots-hyprland update |
-| 3 | English README, a real preview image per module, the site reads the same catalog |
+| 3 | English README, the site reads the same catalog |
 
 Not planned: ratings, accounts, a backend, other shells.
 
@@ -26,6 +30,19 @@ Constraints found in the current code:
 - Store metadata (one-liner, category, previews) must go in a separate `catalog.json`. `update.rs` rejects
   unknown fields in `index.json`, and SPEC §3 rejects unknown fields in `module.json`.
 - `mutation.lock.v2` is fail-fast, so the store has to queue operations itself.
+
+## Website
+
+Done on `proto/module-store`: `site/` and `tools/previews/`.
+
+- Every picture is the module drawing itself with demo data, in both languages and four wallpaper
+  palettes. `tools/previews/render.sh` redraws them, so the store in the shell can use the same files.
+- Picking a wallpaper recolours the page, the docs, and every module picture.
+- The page follows A + C: image grid, module detail, and a bar to try modules on, with the commands.
+- Terminal sessions and QML on the page come from real `iimod` 1.5.0 runs in a sandbox home.
+- Tailwind, shadcn/ui, and Radix are removed; the page is React with plain CSS.
+- Changed behaviour: when a module's source is newer than its release, the page offers the released
+  version and says so. The old page offered no command in that case.
 
 ## Reference: end4-pC preset gallery
 
@@ -55,4 +72,5 @@ screenshots, and nothing is installed.
 - `?variant=B` list and detail, closest to the current page
 - `?variant=C` try it on the bar: hover shows the module on a mock bar
 
-Verdict: pending. Delete the prototype once the chosen layout is in `ModulesConfig.qml`.
+Verdict: A for browsing and detail, C for the installed page. Delete the prototype once the chosen
+layout is in `ModulesConfig.qml`.

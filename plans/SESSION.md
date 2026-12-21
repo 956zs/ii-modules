@@ -6,7 +6,16 @@ Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
 - ✅ Three-layout HTML prototype: `tools/iimod/prototype-store/index.html`;
   install, consent, missing tool, update all, remove/undo, reorder, repair
   and search checked in headless Chrome at 1440x900, layout also at 1000x720.
-- ⏳ Owner picks a layout, then the spec.
+- ✅ Owner picked A for browsing plus C on the installed page, and asked for a
+  new main visual for the website.
+- ✅ `site/` redesigned (React + plain CSS; Tailwind and shadcn/ui removed):
+  wallpaper hero with the modules in the page's own bar, image grid, module
+  detail at `#m/<id>`, build-a-bar section, real terminal sessions. Docs share
+  the palette. Not deployed; merging to main deploys it.
+- ✅ `tools/previews/`: redraws all module pictures from an isolated offscreen
+  copy of the shell with demo data.
+- ✅ Docs named `iimod remove`, which does not exist; now `iimod uninstall`.
+- ⏳ Next: store spec (A + C) and `iimod install <id>` / `catalog.json`.
 
 ## 2026-11-16 discord_notifs 1.0.3 (PR #42)
 
