@@ -1,3 +1,13 @@
+## 2026-12-22 module store prototype
+
+Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
+
+- ✅ Plan, owner decisions and end4-pC findings: `plans/module-store.md`.
+- ✅ Three-layout HTML prototype: `tools/iimod/prototype-store/index.html`;
+  install, consent, missing tool, update all, remove/undo, reorder, repair
+  and search checked in headless Chrome at 1440x900, layout also at 1000x720.
+- ⏳ Owner picks a layout, then the spec.
+
 ## 2026-11-16 discord_notifs 1.0.3 (PR #42)
 
 - ✅ New Tier A window module: recent Discord notifications panel (All /
