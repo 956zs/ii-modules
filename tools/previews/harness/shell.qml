@@ -37,6 +37,18 @@ ShellRoot {
         }
     }
 
+    FloatingWindow {
+        implicitWidth: Appearance.sizes.notificationPopupWidth
+        implicitHeight: 400
+        color: "transparent"
+        NotificationListView {
+            id: popups
+            anchors.fill: parent
+            anchors.margins: Appearance.sizes.elevationMargin
+            popup: true
+        }
+    }
+
     property var mains: ({})
     property var pageObj: null
 
@@ -87,6 +99,21 @@ ShellRoot {
             const o = c.createObject(root, {});
             root.mains[id] = o;
             return o ? "ok" : "null";
+        }
+        // Opens the notification sent by grab.sh and types into its reply field.
+        function reply(text: string): string {
+            const group = walk(popups.contentItem, i => i.toggleExpanded !== undefined && i.popup === true, [])[0];
+            if (!group)
+                return "no-popup";
+            if (!group.expanded)
+                group.toggleExpanded();
+            const reply = walk(group, i => i.startComposing !== undefined, [])[0];
+            if (!reply?.available)
+                return "no-field";
+            reply.startComposing();
+            const input = walk(reply, i => i.cursorPosition !== undefined && i.text !== undefined, [])[0];
+            input.text = text;
+            return "ok";
         }
         function press(id: string): string {
             const pill = SnapReg.frames["pill-" + id];

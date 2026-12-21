@@ -11,8 +11,9 @@ mkdir -p "$run"/{home/.cache/quickshell/notifications,home/.local/share,home/.lo
 chmod 700 "$run/xdg"
 
 cp -a ~/.config/quickshell/ii "$run/ii"
-# Stock files keep only the bar-slot host and the clock; the other patches need a real session.
-node "$here/strip-fences.mjs" "$run/ii" host clock_popup_slim
+# Stock files keep only the bar-slot host, the clock and the reply field; the other patches need a
+# real session.
+node "$here/strip-fences.mjs" "$run/ii" host clock_popup_slim inline_reply
 rm -rf "$run/ii/mod/my_widget"
 iimod init my_widget --dir "$run/ii/mod" > /dev/null
 

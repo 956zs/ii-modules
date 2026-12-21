@@ -73,4 +73,7 @@ const msgs = zh ? [
   ["Ann (#screenshots, Wallpaper Club)", "Are those colours picked automatically? So smooth", 2], ["Mika", "Two quick games later?", 9], ["Jay (#general, Weekend Hikers)", "Meeting at 7:30 now, bring water", 24], ["Mika", "New drawings are in the cloud folder", 51], ["Rin (#news, Wallpaper Club)", "This week's theme: the sea", 95],
 ];
 writeFileSync(`${home}/../../.cache/quickshell/notifications/notifications.json`, JSON.stringify(msgs.map(([summary, body, ago], i) => ({ notificationId: 40 - i, actions: [], appIcon: "", appName: "discord", body, image: "", summary, time: (now - ago * 60) * 1000, urgency: "1" }))));
+writeFileSync(`${out}/reply.json`, JSON.stringify(zh
+  ? { from: "小安", body: "晚上吃什麼？", action: "回覆", hint: "回覆小安", typed: "拉麵！老地方見" }
+  : { from: "Ann", body: "What's for dinner?", action: "Reply", hint: "Reply to Ann", typed: "Ramen! Same place as always" }));
 writeFileSync(`${out}/osu-state.json`, JSON.stringify({ state: "playing", since: now - 74, beatmap: "Demo Artist - Demo Song (mapper) [Insane]", updated: now, pid: 1 }));
