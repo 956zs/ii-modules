@@ -1,6 +1,7 @@
 <!doctype html>
 <!--
-  Share image (1200x630): the hero, drawn from the same pictures as the page.
+  Share image (1200x630): the name on the wallpaper, under a bar with two real modules.
+  The link title says the rest, so keep other text out.
   Regenerate from site/ after edits:
     google-chrome-stable --headless --hide-scrollbars --allow-file-access-from-files \
       --window-size=1200,630 --screenshot=public/og.png og/og.html
@@ -34,11 +35,9 @@
         inset: 0 0 auto;
         display: flex;
         align-items: center;
+        justify-content: center;
         height: 76px;
-        padding: 0 32px;
         background: var(--md-surface-container-low);
-        font-size: 28px;
-        font-weight: 700;
       }
       .bar::after {
         position: absolute;
@@ -52,49 +51,29 @@
       .bar img {
         height: 52px;
       }
-      .bar img:first-of-type {
-        margin-left: auto;
-      }
-      .popup {
-        position: absolute;
-        top: 92px;
-        right: 32px;
-        height: 506px;
-      }
       .card {
         position: absolute;
         bottom: 32px;
         left: 32px;
-        padding: 44px 56px 46px 48px;
+        padding: 48px 56px 58px 52px;
         border-radius: 40px;
         background: var(--md-surface-container-low);
       }
       h1 {
-        font-size: 74px;
+        font-size: 132px;
         font-weight: 600;
-        line-height: 1.14;
+        line-height: 1;
         letter-spacing: -0.01em;
-      }
-      p {
-        margin-top: 20px;
-        color: var(--md-primary);
-        font-size: 34px;
-        font-weight: 500;
       }
     </style>
   </head>
   <body>
     <div class="bar">
-      ii-modules
-      <img src="../public/previews/zh_TW/dune/memory_center-pill.webp" alt="" />
       <img src="../public/previews/zh_TW/dune/battery_trend-pill.webp" alt="" />
-      <img src="../public/previews/zh_TW/dune/screentime-pill.webp" alt="" />
       <img src="../public/previews/zh_TW/dune/network_traffic-pill.webp" alt="" />
     </div>
-    <img class="popup" src="../public/previews/zh_TW/dune/network_traffic-popup.webp" alt="" />
     <div class="card">
-      <h1>illogical-impulse<br />桌面的模塊商店</h1>
-      <p>先看畫面，再裝模塊</p>
+      <h1>ii-modules</h1>
     </div>
   </body>
 </html>

@@ -155,7 +155,7 @@ export default defineConfig({
     ['meta', { property: 'og:image', content: `${SITE_ORIGIN}/og.png` }],
     ['meta', { property: 'og:image:width', content: '1200' }],
     ['meta', { property: 'og:image:height', content: '630' }],
-    ['meta', { property: 'og:image:alt', content: '沙丘桌布上的 illogical-impulse 桌面，bar 下方展開網速模塊' }],
+    ['meta', { property: 'og:image:alt', content: '沙丘桌布上的 ii-modules 字樣，上方是 illogical-impulse 的 bar' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
     ['meta', { name: 'twitter:image', content: `${SITE_ORIGIN}/og.png` }],
   ],
