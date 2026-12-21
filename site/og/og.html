@@ -1,7 +1,8 @@
 <!doctype html>
 <!--
-  Share image (1200x630): the name on the wallpaper, under a bar with two real modules.
-  The link title says the rest, so keep other text out.
+  Share image (1200x630): the name, what it is, and one real module that hangs from its bar pill.
+  Chat apps show this about 400px wide: keep only what still reads at that size. The clip hides the
+  popup's click hint.
   Regenerate from site/ after edits:
     google-chrome-stable --headless --hide-scrollbars --allow-file-access-from-files \
       --window-size=1200,630 --screenshot=public/og.png og/og.html
@@ -35,8 +36,9 @@
         inset: 0 0 auto;
         display: flex;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-end;
         height: 76px;
+        padding: 0 32px;
         background: var(--md-surface-container-low);
       }
       .bar::after {
@@ -51,29 +53,45 @@
       .bar img {
         height: 52px;
       }
+      .popup {
+        position: absolute;
+        top: 92px;
+        right: 32px;
+        width: 420px;
+        clip-path: inset(0 0 46px round 18px);
+      }
       .card {
         position: absolute;
         bottom: 32px;
         left: 32px;
-        padding: 48px 56px 58px 52px;
+        padding: 40px 48px 44px 44px;
         border-radius: 40px;
         background: var(--md-surface-container-low);
       }
       h1 {
-        font-size: 132px;
+        font-size: 100px;
         font-weight: 600;
         line-height: 1;
         letter-spacing: -0.01em;
+      }
+      p {
+        margin-top: 22px;
+        color: var(--md-primary);
+        font-size: 38px;
+        font-weight: 600;
+        line-height: 1.2;
       }
     </style>
   </head>
   <body>
     <div class="bar">
       <img src="../public/previews/zh_TW/dune/battery_trend-pill.webp" alt="" />
-      <img src="../public/previews/zh_TW/dune/network_traffic-pill.webp" alt="" />
+      <img src="../public/previews/zh_TW/dune/screentime-pill.webp" alt="" />
     </div>
+    <img class="popup" src="../public/previews/zh_TW/dune/screentime-popup.webp" alt="" />
     <div class="card">
       <h1>ii-modules</h1>
+      <p>illogical-impulse 的模塊商店</p>
     </div>
   </body>
 </html>
