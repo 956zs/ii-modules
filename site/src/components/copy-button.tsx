@@ -1,50 +1,45 @@
-import { useState } from 'react'
-import { Check, Copy } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useEffect, useRef, useState } from 'react'
+import { Check, Copy, X } from 'lucide-react'
 import { useI18n } from '@/lib/i18n'
-import { cn } from '@/lib/utils'
 
-interface CopyButtonProps {
+type CopyState = 'idle' | 'copied' | 'failed'
+
+/** Without a `label` it is an icon button; with one the label shows the result. */
+export function CopyButton({
+  value,
+  label,
+  className = 'icon-btn',
+}: {
   value: string
   label?: string
   className?: string
-  size?: 'icon' | 'icon-sm' | 'icon-xs'
-}
-
-export function CopyButton({ value, label, className, size = 'icon-sm' }: CopyButtonProps) {
+}) {
   const { t } = useI18n()
-  const [copied, setCopied] = useState(false)
-  const copyLabel = label ?? t.copy
+  const [state, setState] = useState<CopyState>('idle')
+  const timer = useRef(0)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  async function handleCopy() {
+  async function copy() {
+    let next: CopyState = 'copied'
     try {
       await navigator.clipboard.writeText(value)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
     } catch {
-      // Clipboard API unavailable (insecure context / permission denied) — no-op.
+      next = 'failed'
     }
+    setState(next)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setState('idle'), next === 'copied' ? 1600 : 4000)
   }
 
+  const Icon = state === 'copied' ? Check : state === 'failed' ? X : Copy
+  const result = state === 'copied' ? t.copied : state === 'failed' ? t.copyFailed : ''
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size={size}
-          className={cn(
-            'touch-manipulation text-muted-foreground hover:text-foreground pointer-coarse:size-10',
-            className,
-          )}
-          onClick={handleCopy}
-          aria-label={copyLabel}
-        >
-          {copied ? <Check className="text-live" /> : <Copy />}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{copied ? t.copied : copyLabel}</TooltipContent>
-    </Tooltip>
+    <button type="button" className={className} onClick={copy} aria-label={label ? undefined : t.copyCommand}>
+      <Icon aria-hidden="true" />
+      {label ? <span>{result || label}</span> : null}
+      <span className="sr-only" role="status">
+        {result}
+      </span>
+    </button>
   )
 }

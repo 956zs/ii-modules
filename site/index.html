@@ -1,52 +1,68 @@
 <!doctype html>
-<html lang="zh-Hant" class="dark">
+<html lang="zh-Hant" data-type="software">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <title>ii-modules：illogical-impulse 桌面的模塊商店</title>
     <meta
       name="description"
-      content="IIMP — illogical-impulse Quickshell 桌面的社群模塊協議與模塊清單。"
+      content="illogical-impulse 桌面的 13 個開源模塊：網速、電池、記憶體、螢幕使用時間、Discord 通知。先看畫面，再用一行指令安裝。"
     />
-    <title>IIMP · illogical-impulse 模塊清單</title>
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="canonical" href="https://ii.n1cat.xyz/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <!-- Open Graph（Discord/Telegram/FB 共用；爬蟲不跑 JS，必須是靜態標籤） -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="IIMP" />
-    <meta property="og:title" content="IIMP · illogical-impulse 模塊清單" />
+    <meta property="og:site_name" content="ii-modules" />
+    <meta property="og:title" content="ii-modules：illogical-impulse 桌面的模塊商店" />
     <meta
       property="og:description"
-      content="模塊，像套件一樣安裝、更新、分享——探針相容檢測、交易性安裝、聯邦式更新。"
+      content="13 個開源模塊，先看畫面再裝。一行指令裝好，移除後檔案照原樣還原。"
     />
     <meta property="og:url" content="https://ii.n1cat.xyz/" />
     <meta property="og:image" content="https://ii.n1cat.xyz/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="IIMP — 給 illogical-impulse 桌面的社群模塊協議" />
+    <meta property="og:image:alt" content="沙丘桌布上的 illogical-impulse 桌面，bar 下方展開網速模塊" />
     <meta property="og:locale" content="zh_TW" />
 
     <!-- Discord：summary_large_image 讓嵌入卡用大圖版式 -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="IIMP · illogical-impulse 模塊清單" />
+    <meta name="twitter:title" content="ii-modules：illogical-impulse 桌面的模塊商店" />
     <meta
       name="twitter:description"
-      content="模塊，像套件一樣安裝、更新、分享——探針相容檢測、交易性安裝、聯邦式更新。"
+      content="13 個開源模塊，先看畫面再裝。一行指令裝好，移除後檔案照原樣還原。"
     />
     <meta name="twitter:image" content="https://ii.n1cat.xyz/og.png" />
 
     <!-- Discord：嵌入卡左側色條取自 theme-color -->
-    <meta name="theme-color" content="#a78bfa" />
+    <meta name="theme-color" content="#ffb782" />
 
     <!-- Discord：嵌入卡頂部的 provider 行 -->
-    <link
-      type="application/json+oembed"
-      href="https://ii.n1cat.xyz/oembed.json"
-    />
+    <link type="application/json+oembed" href="https://ii.n1cat.xyz/oembed.json" />
+
+    <!-- 首次繪製前套用上次選的桌布，並標記 hero 進場動畫 -->
+    <script>
+      try {
+        const saved = localStorage.getItem('iimp-wallpaper')
+        if (saved) document.documentElement.dataset.wallpaper = saved
+      } catch {}
+      document.documentElement.classList.add('m-enter')
+      setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700)
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>ii-modules：illogical-impulse 桌面的模塊商店</h1>
+        <p>這個頁面需要 JavaScript。模塊說明與安裝方式也寫在 <a href="/docs/">文件</a> 裡。</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
