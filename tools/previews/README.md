@@ -26,7 +26,7 @@ The run takes one to two minutes. Working files stay in `~/.cache/ii-previews/<l
   directory, session bus, and a `PATH` of stand-in commands.
 - All numbers, names, and messages come from `demo-data.mjs` and `bin/`. Do not replace them with
   values from a real machine.
-- The clock always reads 14:26. The date is the day of the run.
+- The clock starts at 14:26 and may turn to 14:27 during the run. The date is the day of the run.
 
 | File | Purpose |
 | --- | --- |
