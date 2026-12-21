@@ -69,7 +69,9 @@ Operate modules only through `iimod`. Exit codes are the contract.
 - Install/upgrade: `validate` -> `check` -> Tier B consent if needed ->
   `install` -> visual/log confirmation -> `verify`.
 - Remove: `iimod uninstall <id>`; use `--cascade` only after user agrees to
-  remove dependents.
+  remove dependents. Then run `iimod verify`: `iimod` up to 1.5.0 left Tier B
+  blocks in stock files; 1.5.1+ reports them as `leftover-patch` and
+  `iimod repair` removes them.
 - Post-update: `iimod reapply`; report any module marked incompatible.
 - Enable/disable: `iimod enable <id>` / `iimod disable <id>` or Settings ->
   Modules.

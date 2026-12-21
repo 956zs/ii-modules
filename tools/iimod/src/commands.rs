@@ -121,7 +121,7 @@ pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
         .into_iter()
         .collect();
     translations::validate_live_locales(translation_locales.iter().cloned())?;
-    let stock_targets = all_stock_targets(mutation.host(), &previous_registry, &[]);
+    let stock_targets = all_stock_targets(mutation.host(), &previous_registry, None);
     let backups = begin_uninstall_backup(&victims, &translation_locales, &stock_targets)?;
     println!("removing: {victims:?}");
 
@@ -146,7 +146,7 @@ pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
             eprintln!("warning: {warning}");
         }
         hostpatch::ensure_host(mutation.host(), &|rel| registry.patches_for_file(rel))?;
-        recompose_all(mutation.host(), &registry, true)?;
+        recompose_all(mutation.host(), &registry, &stock_targets)?;
         if paths::host_dir().exists() {
             hostpatch::write_module_imports(&module_import_ids(&registry))?;
         }
@@ -477,7 +477,8 @@ pub fn cmd_set_state(id: &str, enable: bool) -> Result<()> {
         .iter()
         .any(|t| registry.get(t).is_some_and(|m| m.manifest.is_tier_b()));
     if tier_b_flip {
-        crate::ops::recompose_all(mutation.host(), &registry, true)?;
+        let targets = all_stock_targets(mutation.host(), &registry, None);
+        recompose_all(mutation.host(), &registry, &targets)?;
     }
     hostpatch::ensure_host(mutation.host(), &|rel| registry.patches_for_file(rel))?;
     hostpatch::write_module_imports(&module_import_ids(&registry))?;

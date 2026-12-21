@@ -1,5 +1,15 @@
 # Issues
 
+## iimod left Tier B blocks behind on uninstall and upgrade (2026-12-22)
+
+- ✅ P1 fixed in `iimod` 1.5.1: `uninstall` dropped the module from the registry first and then took
+  the files to recompose from that registry, so a file only that module patched kept its blocks. An
+  upgrade that stopped patching a file did the same. `verify` used the same list and said all intact.
+  Every Tier B module with a file of its own was affected, not only `idle_modes`.
+- `verify` now reports `leftover-patch`; `repair`, `reapply` and any later mutation remove such blocks.
+- Checked on copies of the live tree: all nine Tier B modules uninstall clean, and removing every module
+  gives back the pristine stock files. The live tree had no leftovers.
+
 ## battery_trend popup shows no drain for today (2026-12-22)
 
 - ✅ P2 fixed in 1.3.2: "Today used" in the popup was always "—". `bar.qml` and `StockBatteryPopup.qml`

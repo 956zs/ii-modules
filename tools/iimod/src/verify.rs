@@ -7,7 +7,7 @@ use anyhow::Result;
 use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, HostBundle};
-use crate::ops::{full_patch_set, module_import_ids, wipe_banner};
+use crate::ops::{full_patch_set, leftover_patches, module_import_ids, wipe_banner};
 use crate::patch;
 use crate::paths;
 use crate::registry::{self, InstalledModule, Registry};
@@ -35,6 +35,10 @@ pub fn cmd_verify() -> Result<()> {
             bad += 1;
         }
         println!("{:<24} {}", module.manifest.id, state);
+    }
+    for leftover in leftover_patches(&registry) {
+        bad += 1;
+        println!("{:<24} leftover-patch in {}", leftover.owner, leftover.file);
     }
 
     let host_state = host_state(&registry, host.as_ref());

@@ -144,6 +144,19 @@ pub fn refresh_pristine_snapshot(rel: &str, current_stripped: &str) -> Result<Pa
     Ok(snap)
 }
 
+/// Every stock file with a pristine snapshot: the lasting record of which files
+/// iimod has ever patched. It outlives the registry entry of the module.
+pub fn pristine_files() -> Vec<String> {
+    let dir = paths::pristine_dir();
+    WalkDir::new(&dir)
+        .sort_by_file_name()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.file_type().is_file())
+        .filter_map(|entry| Some(entry.path().strip_prefix(&dir).ok()?.to_str()?.to_string()))
+        .collect()
+}
+
 pub fn read_pristine(rel: &str) -> Option<String> {
     std::fs::read_to_string(paths::pristine_dir().join(rel)).ok()
 }

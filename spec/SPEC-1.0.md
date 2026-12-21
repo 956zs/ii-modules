@@ -275,7 +275,8 @@ identical anchors. Laws (property-tested by the reference implementation):
    target nor collide with another module's inserted content.
 
 Every mutation (install, uninstall, repair, reapply) rewrites all fenced regions
-of each touched file from scratch via this function.
+of each touched file from scratch via this function. Touched files include those
+that only a removed module, or the replaced version of an upgraded one, patched.
 
 ## 8. Filesystem contract
 
@@ -377,6 +378,7 @@ same-value locale/source sharing and rejects different-value conflicts.
 | `module-modified` | module file ≠ store hash | `iimod repair <id>` restores from store |
 | `stock-drifted` | strip(current) ≠ pristine snapshot; fences intact | user/upstream edit → `iimod reapply` re-anchors + re-snapshots |
 | `fence-broken` | fence grammar violation | `iimod repair` (recompose) |
+| `leftover-patch` | fenced block whose module is not installed, or no longer patches that file | `iimod repair` (recompose) |
 | `missing` | expected file absent while host sentinel present | `iimod repair` |
 | `wiped` | host sentinel absent but registry non-empty (dots update ran) | `iimod reapply` |
 | `incompatible` | probe/anchor failed at last reapply | wait for module update; module stays disabled |
