@@ -1,3 +1,28 @@
+## 2026-12-22 module store prototype
+
+Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
+
+- ✅ Plan, owner decisions and end4-pC findings: `plans/module-store.md`.
+- ✅ Three-layout HTML prototype: `tools/iimod/prototype-store/index.html`;
+  install, consent, missing tool, update all, remove/undo, reorder, repair
+  and search checked in headless Chrome at 1440x900, layout also at 1000x720.
+- ✅ Owner picked A for browsing plus C on the installed page, and asked for a
+  new main visual for the website.
+- ✅ `site/` redesigned (React + plain CSS; Tailwind and shadcn/ui removed):
+  wallpaper hero with the modules in the page's own bar, image grid, module
+  detail at `#m/<id>`, build-a-bar section, real terminal sessions. Docs share
+  the palette. Not deployed; merging to main deploys it.
+- ✅ `tools/previews/`: redraws all module pictures from an isolated offscreen
+  copy of the shell with demo data.
+- ✅ Docs named `iimod remove`, which does not exist; now `iimod uninstall`.
+- ✅ Page copy cut down after owner review.
+- ✅ battery_trend 1.3.2: the popup shows today's drain; regression test in
+  `modules/battery_trend/tests/`. Installed live together with osu_indicator
+  1.0.1 and discord_notifs 1.0.3; `iimod verify` all intact. Pictures redrawn.
+- ⏳ After merge: release battery_trend 1.3.2, network_traffic 1.8.0 and
+  discord_notifs 1.0.3 (source is ahead of the site's index).
+- ⏳ Next: store spec (A + C) and `iimod install <id>` / `catalog.json`.
+
 ## 2026-11-16 discord_notifs 1.0.3 (PR #42)
 
 - ✅ New Tier A window module: recent Discord notifications panel (All /

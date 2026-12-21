@@ -14,7 +14,7 @@ iimod info <id>         # detailed info for a single module
 iimod enable <id>       # enable
 iimod disable <id>      # disable (does not uninstall)
 iimod verify            # check install state and file integrity
-iimod remove <id>       # uninstall
+iimod uninstall <id>    # uninstall
 ```
 
 ## Updating modules

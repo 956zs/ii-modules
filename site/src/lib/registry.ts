@@ -25,6 +25,8 @@ function registryModule(value: unknown): value is RegistryModule {
     && module.authors.every(nonEmptyString)
     && nonEmptyString(module.license)
     && typeof module.tierB === 'boolean'
+    && Array.isArray(module.patchedFiles)
+    && module.patchedFiles.every(nonEmptyString)
     && Array.isArray(module.capabilities)
     && module.capabilities.every(nonEmptyString)
     && Boolean(module.requires && typeof module.requires === 'object' && !Array.isArray(module.requires))

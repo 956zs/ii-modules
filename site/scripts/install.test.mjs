@@ -410,11 +410,17 @@ test('installer handles HUP, INT, and TERM by cleaning up and stopping before su
   }
 })
 
-test('Hero uses the shared CLI install command', async () => {
-  const source = await readFile(new URL('../src/components/hero.tsx', import.meta.url), 'utf8')
+test('every install command on the page comes from the shared module', async () => {
+  const component = (name) => readFile(new URL(`../src/components/${name}.tsx`, import.meta.url), 'utf8')
+  const [guide, dialog, tryBar] = await Promise.all(['guide', 'module-dialog', 'try-bar'].map(component))
 
-  assert.match(source, /import \{ INSTALL_IIMOD_COMMAND, installCommand \} from '@\/lib\/install'/)
-  assert.doesNotMatch(source, /releases\/latest\/download\/iimod-linux-x86_64/)
+  assert.match(guide, /import \{ INSTALL_IIMOD_COMMAND \} from '@\/lib\/install'/)
+  assert.match(dialog, /import \{ installCommand \} from '@\/lib\/install'/)
+  assert.match(tryBar, /import \{ installCommand \} from '@\/lib\/install'/)
+  for (const source of [guide, dialog, tryBar]) {
+    assert.doesNotMatch(source, /releases\/latest\/download\/iimod-linux-x86_64/)
+    assert.doesNotMatch(source, /curl /)
+  }
 })
 
 test('bilingual install docs show the shared short command and security tradeoff', async () => {

@@ -386,7 +386,9 @@ Item {
         root.dirty = false
     }
 
-    function loadFromBlob(adoptCur) {
+    // Readers take the in-progress day too: the popup shows today's drain.
+    // Only the owner accumulates and writes (sampleNow and flush check).
+    function loadFromBlob() {
         let s = null
         try {
             s = JSON.parse(root.store.histState)
@@ -398,11 +400,9 @@ Item {
         daily = Array.isArray(s?.daily) ? s.daily : []
         sessions = Array.isArray(s?.sessions) ? s.sessions : []
         health = Array.isArray(s?.health) ? s.health : []
-        if (adoptCur) {
-            root.hourAcc = s?.cur?.h ?? null
-            root.dayAcc = s?.cur?.d ?? null
-            root.sess = s?.cur?.s ?? null
-        }
+        root.hourAcc = s?.cur?.h ?? null
+        root.dayAcc = s?.cur?.d ?? null
+        root.sess = s?.cur?.s ?? null
         root.histReady = true
         updateViews()
     }
@@ -410,14 +410,14 @@ Item {
     onStoreReadyChanged: {
         if (root.storeReady && !root.histReady) {
             resolveBat()
-            loadFromBlob(root.sampling)
+            loadFromBlob()
         }
     }
     // Primary election can settle after the store loads (screens attach
     // asynchronously); adopt the in-progress accumulators then.
     onSamplingChanged: {
         if (root.sampling && root.histReady)
-            loadFromBlob(true)
+            loadFromBlob()
     }
 
     // Reader mode: follow the owner's flushes through the watched file.
@@ -425,7 +425,7 @@ Item {
         target: root.store
         function onHistStateChanged() {
             if (!root.sampling && root.histReady)
-                root.loadFromBlob(false)
+                root.loadFromBlob()
         }
     }
 

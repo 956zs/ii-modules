@@ -1,0 +1,11 @@
+#!/bin/bash
+a="$*"
+case "$a" in
+*"TYPE,STATE d status"*) echo "wifi:connected" ;;
+*"CONNECTIVITY g"*) echo full ;;
+*"NAME c show --active"*) echo "Home Wi-Fi" ;;
+*"IN-USE,SIGNAL,SSID"*) printf 'IN-USE  SIGNAL  SSID\n*       86      Home\n' ;;
+*"radio wifi"*) echo enabled ;;
+*"-g ACTIVE,SIGNAL"*) echo "yes:86:5180:Home Wi-Fi:02\\:00\\:00\\:00\\:00\\:01:WPA2" ;;
+*monitor*) exec sleep 600 ;;
+esac

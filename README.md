@@ -289,6 +289,8 @@ tools/release/   獨立 module / iimod CLI release build、verify 腳本
 skills/          portable skill copies ×3
 lib/             共用基礎設施母本（vendored golden masters）
 tools/lib-sync/  ConfigLoader drift checker＋白名單
+tools/previews/  重畫網站上的模塊圖片（demo 資料、離屏執行）
+site/            網站與文件（Vite＋React、VitePress）
 docs/            模塊開發踩坑手冊（module-dev-gotchas.md）
 modules/         第一方模塊 ×8
 examples/        最小範例（hello_window）
