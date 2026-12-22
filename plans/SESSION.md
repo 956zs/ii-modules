@@ -1,8 +1,8 @@
-## 2026-12-22 Installed page and Animation Tuner
+## 2026-12-22 Installed page and settings pages
 
 The owner sent a screenshot of the Installed page with Animation Tuner open: not intuitive. Branch
 `feat/installed-page-clarity`: `iimod` 1.6.1 (host generation 8) and `animation_tuner` 1.1.0. Not merged,
-released or installed on the live shell yet; that waits for the owner.
+released or installed on the live shell yet; that waits for the owner. PR #51.
 
 - ✅ Looked at all 16 installed modules' panels in the isolated window first. Only Animation Tuner was hard
   to understand; the page itself showed the bar for modules that are not on it and two switches per module.
@@ -12,7 +12,17 @@ released or installed on the live shell yet; that waits for the owner.
   choice saved at once, undo. The preview-only delay and spring lab have no controls any more.
 - ✅ Checked end to end with a second `qs` that runs the module: stock, slow, off, fast, bouncy, 40 quick
   key presses, a file changed elsewhere, a damaged file.
-- Follow-up when the owner agrees: merge, release both, upgrade the live shell.
+- ✅ The owner added that the other modules' pages are hard to scan too (the first look above was too
+  lenient). All nine settings pages now use one layout, `lib/SettingsKit.qml`: name left, control right,
+  grouped rows, rarely used ones under Advanced, a hint only where the name is not enough. Vendored per
+  module; `tools/lib-sync/check-settingskit.mjs` checks the copies in CI.
+- ✅ Dropped from the pages: config paths, JSON to paste (now a switch for the sidebar tile), notes on how a
+  module works inside. Every option is still there; stored keys and defaults are unchanged.
+- ✅ Versions: network_traffic 1.9.0, screentime 1.7.0, memory_center 1.3.0, battery_trend 1.4.0,
+  osu_indicator 1.1.0, adaptive_bar 1.1.0, clock_popup_slim 3.1.0, aula_keys 1.4.0.
+- `androlink_status` and `discord_presence` are on unmerged branches of other sessions and keep their old
+  pages; move them to SettingsKit once those branches are merged.
+- Follow-up when the owner agrees: merge, release `iimod` and the nine modules, upgrade the live shell.
 
 ## 2026-12-22 store in Settings > Modules
 
