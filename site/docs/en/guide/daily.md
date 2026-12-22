@@ -49,7 +49,7 @@ Updates go through the same transactional pipeline as installs:
 
 - Downloads are always verified against `sha256`; a mismatch exits with `6` and the file is never written to disk
 - Failures roll back automatically; module settings are preserved and the origin carries over. One failure does not stop the other modules
-- **Tier B modules** require re-passing `--allow-patches` on update (the new version's patches may differ)
+- **Tier B modules** require re-passing `--allow-patches` on update (the new version's patches may differ), or `--allow-patches-to <file,…>` to allow only the files you name
 
 ### How is the origin determined?
 

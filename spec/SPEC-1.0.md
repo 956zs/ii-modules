@@ -192,7 +192,11 @@ sidecar can grow without breaking older packages or newer tools.
   `compose(strip(s), P)` with the module's patches excluded from `P` — this
   is the same exclusion §9 already applies to `incompatible` modules).
 - `uninstall A` with installed dependents is refused (exit 5); `--cascade`
-  removes dependents in reverse topological order after listing them.
+  removes dependents in reverse topological order after listing them. Several
+  ids go in one transaction and may name each other's dependents.
+- Installs that belong together (a module with its catalog dependencies, all
+  updates, a restore) share one lock and go in dependencies first. Every
+  package is validated and its patches are composed before the first change.
 - `system` entries are binaries that must resolve on `$PATH` (`bin` is a
   basename, no `/`).
 - Conflicts: installation is refused (exit 5) if the new module declares an
@@ -240,6 +244,10 @@ sandbox (§10).
 - Installing any Tier B module requires the explicit `--allow-patches` flag
   (exit 9 otherwise). This is the hard gate; agent workflows add a mandatory
   human-consent review on top (skills).
+- `--allow-patches-to <file,…>` consents to these stock files only, plus those
+  the installed version of the same module patches already. The list may be
+  empty. Any other file in any package of the operation is exit 9 before the
+  first change; what another module patches is no consent.
 
 ### 7.2 Fence grammar
 
@@ -388,6 +396,7 @@ same-value locale/source sharing and rejects different-value conflicts.
 | `missing` | expected file absent while host sentinel present | `iimod repair` |
 | `wiped` | host sentinel absent but registry non-empty (dots update ran) | `iimod reapply` |
 | `incompatible` | probe/anchor failed at last reapply | wait for module update; module stays disabled |
+| `blocked-by-dep` | a module it requires is `incompatible` | as above |
 
 Every iimod invocation checks for the wiped state and prints a prominent
 `WIPED — run: iimod reapply` banner. **After every dots-hyprland update, run
@@ -396,7 +405,9 @@ Every iimod invocation checks for the wiped state and prints a prominent
 The reference tool can offer the reapply by itself: `iimod guard on` installs a
 systemd user path unit that watches `shell.qml` and `settings.qml`. When they
 have been quiet for ten seconds and `verify` asks for a reapply, it sends a
-notification with a button. Without that click nothing changes.
+notification with a button. Without that click nothing changes. A module that
+is `incompatible` or `blocked-by-dep` is no reason to ask: a reapply cannot
+help it.
 
 ### 9.1 Machine output (reference tool)
 
@@ -412,8 +423,18 @@ one, the run was cut short.
 | `result` | `ok`, `code` (§13), `data`; on failure also `kind` and `message` |
 
 `kind` names the exit code: `usage`, `validation`, `incompatible`,
-`dependency`, `integrity`, `state`, `anchor`, `needs-allow-patches`,
-`protocol`, `network`, or `internal`.
+`dependency`, `needed` (another module needs the one to remove),
+`integrity`, `state`, `anchor`, `needs-allow-patches`, `protocol`,
+`network`, or `internal`.
+
+| Command | `data` |
+|---|---|
+| `install`, `restore` | `added`: modules that were not there before; `updated` |
+| `update` | the same, `updates` (what was found), and `failed`: `id`, `kind`, `message` |
+| `uninstall` | `removed` in order; `restorable` |
+| `reapply` | `issues`: `id` and `reason` of modules that stay off |
+| `verify` | `wiped`, `needsReapply`, `host`, `modules`, `leftovers` |
+| any, with `needs-allow-patches` | `patches`: the files without consent |
 
 ## 10. Threat model (honest)
 

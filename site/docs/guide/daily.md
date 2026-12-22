@@ -49,7 +49,7 @@ iimod update             # 全部更新
 
 - 下載一律核對 `sha256`,不符即 exit `6`,檔案不落地
 - 失敗自動回滾,模塊設定保留,origin 延續;一個失敗不影響其他模塊
-- **Tier B 模塊**的更新需要重新 `--allow-patches`(新版補丁可能不同)
+- **Tier B 模塊**的更新需要重新 `--allow-patches`(新版補丁可能不同);改用 `--allow-patches-to <檔案,…>` 就只允許改你列出的檔案
 
 ### origin 是怎麼決定的?
 
