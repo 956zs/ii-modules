@@ -38,15 +38,19 @@ install -Dm755 tools/iimod/target/release/iimod ~/.local/bin/iimod
 
 ## Install your first module
 
-The install command uses the immutable GitHub Release asset URL selected by the site's aggregate index, for example:
-
 ```bash
-iimod install https://github.com/956zs/ii-modules/releases/download/module%2Fnetwork_traffic%2Fv1.5.0/network_traffic-1.5.0.iimod
+iimod install network_traffic
 ```
 
-`iimod install` is **transactional**: if any step during installation fails (probe mismatch, hash mismatch, anchor failure, ...), it automatically rolls back, so the desktop never ends up in a half-broken state.
+Settings (<kbd>Ctrl</kbd>+<kbd>Super</kbd>+<kbd>,</kbd>) then has a **Modules** page at the bottom. Pick the rest by picture and install them there.
 
-When installing from a URL, iimod automatically records the module's update source (origin), so `iimod update` can later track new versions — see [Daily Use & Updates](/en/guide/daily).
+To stay in the terminal, `iimod search` lists every module. Installing is **transactional**: if the download does not match the sha256 in the list, the desktop lacks something the module needs, or any other step fails, everything is rolled back.
+
+A package URL or an `.iimod` file works too, for modules other people publish:
+
+```bash
+iimod install https://example.com/my_widget-1.0.0.iimod
+```
 
 ### Installing a local module directory
 
@@ -58,29 +62,19 @@ iimod check     my_module/   # compatibility probes + dependencies + anchor dry 
 iimod install   my_module/   # transactional install
 ```
 
-### Tier B modules
+### Modules that change system files {#tier-b}
 
-Modules that modify stock files (marked **Tier B** in the listing) require explicit consent to install:
+These are called **Tier B**. The Modules page lists the files first, and pressing Install is the consent. On the command line you say so yourself:
 
 ```bash
-iimod install some_patch_module/ --allow-patches
+iimod install battery_trend --allow-patches
 ```
+
+Removing the module puts those files back.
 
 ::: warning
-Every **update** to a Tier B module also requires re-passing `--allow-patches` — the patch content in the new version may differ.
+On the command line every update needs `--allow-patches` again, because the new version may patch differently. The Modules page only asks again when the new version changes **more** files.
 :::
-
-## Enabling and disabling modules
-
-Once installed, ii's settings app (<kbd>Ctrl</kbd>+<kbd>Super</kbd>+<kbd>,</kbd>) gains a **Modules** page: toggle modules on/off and adjust each module's own settings.
-
-You can also use the CLI:
-
-```bash
-iimod list              # list installed modules and their status
-iimod enable  <id>
-iimod disable <id>
-```
 
 ## After a dots-hyprland update {#reapply}
 
@@ -91,3 +85,5 @@ iimod reapply
 ```
 
 Full state lives in `~/.local/share/iimp/` (outside rsync's cleanup scope); `reapply` reapplies every module and patch in one shot.
+
+To be reminded, turn it on in the **Updates** tab of the Modules page or run `iimod guard on`. When a desktop update has removed the modules, a notification then offers to put them back.
