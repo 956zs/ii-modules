@@ -3,11 +3,10 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::Stdio;
 
-use common::{sha256_bytes, write_stock_tree, World};
+use common::{events, install_program, publish, result, state_of, write_stock_tree, World};
 use serde_json::{json, Value};
 
 const PATCHED: &str = "modules/common/Extra.qml";
@@ -19,105 +18,6 @@ fn patches() -> Value {
         "anchor": "Item { // ExtraAnchor",
         "content": "    // patched in",
     }]})
-}
-
-/// Pack a module and offer it in the world's catalog; returns its hash.
-fn publish(w: &World, id: &str, version: &str, extra: Value) -> String {
-    let mut manifest = json!({ "version": version });
-    for (key, value) in extra.as_object().unwrap() {
-        manifest[key] = value.clone();
-    }
-    let payload = w.make_module(id, manifest);
-    let store = w.root.join("store");
-    std::fs::create_dir_all(&store).unwrap();
-    let file = format!("{id}-{version}.iimod");
-    w.expect(
-        &[
-            "pack",
-            payload.to_str().unwrap(),
-            "--out",
-            store.join(&file).to_str().unwrap(),
-            "--origin",
-            &format!("file://{}/index.json", store.display()),
-        ],
-        0,
-    );
-    let sha256 = sha256_bytes(&std::fs::read(store.join(&file)).unwrap());
-
-    let read = |name: &str, empty: Value| -> Value {
-        std::fs::read(store.join(name)).map_or(empty, |b| serde_json::from_slice(&b).unwrap())
-    };
-    let mut index = read("index.json", json!({ "indexVersion": 1, "modules": {} }));
-    index["modules"][id] = json!({ "version": version, "url": file, "sha256": sha256 });
-    let mut catalog = read(
-        "catalog.json",
-        json!({
-            "catalogVersion": 1,
-            "index": "index.json",
-            "categories": { "tools": { "en_US": "Tools", "zh_TW": "工具" } },
-            "palettes": { "dune": "#ffb782" },
-            "modules": [],
-            "previews": {},
-        }),
-    );
-    let entries = catalog["modules"].as_array_mut().unwrap();
-    entries.retain(|entry| entry["id"] != id);
-    entries.push(json!({
-        "id": id,
-        "name": { "en_US": format!("{id} name"), "zh_TW": "名稱" },
-        "about": { "en_US": "Does things." },
-        "category": "tools",
-        "version": version,
-        "url": file,
-        "sha256": sha256,
-        "slots": ["bar"],
-        "requires": extra.get("requires").cloned().unwrap_or(json!({})),
-        "patches": extra.get("patches").and_then(|p| p.as_array())
-            .map(|p| p.iter().map(|patch| patch["file"].clone()).collect::<Vec<_>>())
-            .unwrap_or_default(),
-        "shots": [format!("{id}-shot")],
-    }));
-    std::fs::write(store.join(format!("{id}.webp")), format!("picture of {id}")).unwrap();
-    let picture = json!({ "width": 20, "height": 10, "files": { "dune": {
-        "url": format!("{id}.webp"),
-        "sha256": sha256_bytes(format!("picture of {id}").as_bytes()),
-    }}});
-    catalog["previews"][format!("{id}-shot")] = json!({ "en_US": picture });
-    std::fs::write(store.join("index.json"), index.to_string()).unwrap();
-    std::fs::write(store.join("catalog.json"), catalog.to_string()).unwrap();
-    sha256
-}
-
-fn events(out: &Output) -> Vec<Value> {
-    String::from_utf8(out.stdout.clone())
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")))
-        .collect()
-}
-
-fn result(out: &Output) -> Value {
-    let last = events(out).pop().expect("a result line");
-    assert_eq!(last["event"], "result");
-    assert_eq!(last["code"], out.status.code().unwrap());
-    last
-}
-
-fn installed(w: &World) -> Vec<(String, String, String)> {
-    let text = |value: &Value| value.as_str().unwrap().to_string();
-    result(&w.expect(&["--json", "list"], 0))["data"]["modules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|m| (text(&m["id"]), text(&m["version"]), text(&m["state"])))
-        .collect()
-}
-
-fn state_of(w: &World, id: &str) -> Option<String> {
-    installed(w)
-        .into_iter()
-        .find(|(found, _, _)| found == id)
-        .map(|(_, version, state)| format!("{version} {state}"))
 }
 
 #[test]
@@ -419,20 +319,12 @@ fn verify_describes_what_is_wrong() {
 
 /// A `notify-send` that writes down what it was asked and answers `click`.
 fn fake_notifications(w: &World, click: &str) -> (String, PathBuf) {
-    let bin = w.root.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
     let log = w.root.join("notified");
-    let program = bin.join("notify-send");
-    std::fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\necho '{click}'\n",
-            log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\necho '{click}'\n",
+        log.display()
+    );
+    let path = install_program(w, "notify-send", &script);
     (path, log)
 }
 

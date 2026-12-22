@@ -11,7 +11,7 @@ use crate::hostpatch;
 use crate::hoststate::HostBundle;
 use crate::i18n;
 use crate::lint;
-use crate::manifest::{self, Manifest, Slot};
+use crate::manifest::{self, Manifest, ModuleReq, Slot};
 use crate::patch::{self, PatchInstance};
 use crate::paths;
 use crate::pkg;
@@ -53,6 +53,13 @@ pub(crate) fn load_payload(source: &Path, max_size: u64) -> Result<Payload> {
         exit::USAGE,
         format!("no such file or directory: {}", source.display()),
     ))
+}
+
+/// The modules a package needs, read before anything decides to install it.
+pub(crate) fn read_needs(package: &Path, max_size: u64) -> Result<Vec<ModuleReq>> {
+    let payload = load_payload(package, max_size)?;
+    let manifest = manifest::parse(&std::fs::read(payload.dir.join("module.json"))?)?;
+    Ok(manifest.requires.modules)
 }
 
 /// Parse + validate manifest, payload layout, lint, translations. Returns

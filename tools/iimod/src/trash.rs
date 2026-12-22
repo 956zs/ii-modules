@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::batch;
 use crate::exit::{self, bail};
-use crate::install::{self, InstallOpts};
-use crate::ops;
+use crate::install::{Consent, InstallOpts};
 use crate::paths;
 use crate::pkg;
 use crate::registry::{self, InstalledModule, ModuleState};
@@ -34,7 +34,8 @@ fn payload_dir(base: &Path, id: &str) -> PathBuf {
     entry_dir(base, id).join("payload").join(id)
 }
 
-/// Copy a module out of the store before it is removed from there.
+/// Copy a module out of the store before it is removed from there. Call
+/// `prune` after the last one.
 pub fn keep(module: &InstalledModule) -> Result<()> {
     let id = &module.manifest.id;
     let payload = store::store_path(id, &module.manifest.version);
@@ -67,7 +68,6 @@ fn keep_in(base: &Path, id: &str, payload: &Path, record: &Record) -> Result<()>
         entry_dir(base, id).join("record.json"),
         serde_json::to_string_pretty(record)? + "\n",
     )?;
-    prune(base);
     Ok(())
 }
 
@@ -93,21 +93,27 @@ fn ids(base: &Path) -> Vec<String> {
         .collect()
 }
 
-fn prune(base: &Path) {
+/// Drop the oldest copies, but none of the `removed` modules that just went
+/// together: their removal can be undone as a whole.
+pub fn prune(removed: usize) {
+    prune_in(&paths::trash_dir(), KEEP.max(removed));
+}
+
+fn prune_in(base: &Path, keep: usize) {
     let mut kept: Vec<(u64, String)> = ids(base)
         .into_iter()
         .map(|id| (read(base, &id).map_or(0, |record| record.removed_at), id))
         .collect();
     kept.sort();
-    while kept.len() > KEEP {
+    while kept.len() > keep {
         discard_in(base, &kept.remove(0).1);
     }
 }
 
 pub fn cmd_restore(wanted: &[String]) -> Result<()> {
     let base = paths::trash_dir();
-    let mut waiting: Vec<(String, Record, Vec<String>)> = Vec::new();
     let installed = registry::load()?;
+    let mut items = Vec::new();
     for id in wanted {
         if installed.get(id).is_some() {
             return Err(bail(exit::USAGE, format!("module {id:?} is installed")));
@@ -118,38 +124,25 @@ pub fn cmd_restore(wanted: &[String]) -> Result<()> {
                 format!("no removed copy of {id:?} (iimod keeps the last {KEEP})"),
             )
         })?;
-        let (manifest, _) = ops::validate_stored_payload(&payload_dir(&base, id), id)?;
-        let needs = manifest
-            .requires
-            .modules
-            .into_iter()
-            .map(|need| need.id)
-            .collect();
-        waiting.push((id.clone(), record, needs));
-    }
-    // A module comes back after the ones it needs.
-    while !waiting.is_empty() {
-        let next = waiting
-            .iter()
-            .position(|(_, _, needs)| !waiting.iter().any(|(id, _, _)| needs.contains(id)))
-            .unwrap_or(0);
-        let (id, record, _) = waiting.remove(next);
-        install::install_one(
-            &payload_dir(&base, &id),
-            &InstallOpts {
+        items.push(batch::Item {
+            id: Some(id.clone()),
+            source: payload_dir(&base, id),
+            opts: InstallOpts {
                 // The owner agreed to these same patches when they installed it.
-                allow_patches: true,
+                consent: Consent::All,
                 no_enable: record.disabled,
                 max_size: pkg::DEFAULT_MAX_UNPACKED,
                 origin: record.origin,
                 restoring: true,
-                defer_reload: true,
                 ..Default::default()
             },
-        )?;
-        discard(&id);
+            expects: batch::Expects::Absent,
+        });
     }
-    install::reload()
+    let outcome = batch::run(items, batch::OnFailure::Stop)?;
+    outcome.added.iter().for_each(|id| discard(id));
+    outcome.report();
+    outcome.into_result()
 }
 
 #[cfg(test)]
@@ -177,6 +170,9 @@ mod tests {
         for n in 0..=KEEP as u64 {
             keep_in(&base, &format!("m{n}"), &payload, &record(n)).unwrap();
         }
+        prune_in(&base, KEEP + 1);
+        assert_eq!(ids(&base).len(), KEEP + 1, "they went together");
+        prune_in(&base, KEEP);
         assert_eq!(ids(&base).len(), KEEP);
         assert!(read(&base, "m0").is_none(), "the oldest one goes");
         let last = read(&base, "m10").unwrap();

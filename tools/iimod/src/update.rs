@@ -20,10 +20,14 @@ use serde_json::json;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
+use crate::batch::{self, Expects, Item, OnFailure, Outcome};
+use crate::catalog::{self, Catalog};
 use crate::events;
 use crate::exit::{self, bail};
-use crate::install::{self, InstallOpts};
-use crate::registry;
+use crate::install::{self, Consent, InstallOpts};
+use crate::manifest::ModuleReq;
+use crate::ops;
+use crate::registry::{self, InstalledModule, Registry};
 use crate::scratch::Scratch;
 
 pub(crate) const INDEX_MAX_BYTES: u64 = 1024 * 1024; // an index is small; 1 MiB is generous
@@ -145,75 +149,52 @@ struct Candidate {
     package_url: String,
     sha256: String,
     tier_b: bool,
+    /// None keeps the recorded one.
+    new_origin: Option<String>,
 }
 
-pub fn cmd_update(
-    id: Option<&str>,
-    allow_patches: bool,
-    dry_run: bool,
-    max_size: u64,
-) -> Result<()> {
+pub struct UpdateOpts {
+    /// Empty: every module with an origin.
+    pub ids: Vec<String>,
+    pub consent: Consent,
+    pub dry_run: bool,
+    pub max_size: u64,
+}
+
+type Failures = Vec<(String, anyhow::Error)>;
+
+pub fn cmd_update(opts: &UpdateOpts) -> Result<()> {
     let reg = registry::load()?;
-
-    let targets: Vec<_> = reg
-        .modules
-        .iter()
-        .filter(|m| id.is_none_or(|want| m.manifest.id == want))
-        .collect();
-    if let Some(want) = id {
-        if targets.is_empty() {
-            return Err(bail(exit::USAGE, format!("no such module: {want}")));
-        }
-        if targets.iter().all(|m| m.origin.is_none()) {
-            return Err(bail(
-                exit::USAGE,
-                format!("{want} has no recorded origin; reinstall with --origin <index-url>"),
-            ));
-        }
-    }
-
+    let targets = wanted_modules(&reg, &opts.ids)?;
+    let mut catalog = LazyCatalog::default();
     let scratch = Scratch::new("update")?;
     let tmp = scratch.path();
     // One dead server or broken package must not hold up the other modules.
-    let mut failed: Vec<(String, anyhow::Error)> = Vec::new();
-    let mut indexes: BTreeMap<String, Option<Index>> = BTreeMap::new();
+    let mut failed: Failures = Vec::new();
+    let mut indexes: BTreeMap<String, Result<Index>> = BTreeMap::new();
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut skipped_no_origin = 0u32;
 
-    for m in &targets {
-        let Some(origin) = &m.origin else {
-            skipped_no_origin += 1;
-            continue;
+    for module in targets {
+        let id = &module.manifest.id;
+        let found = match &module.origin {
+            Some(origin) => {
+                let index = indexes
+                    .entry(origin.clone())
+                    .or_insert_with(|| fetch_index(origin, tmp));
+                from_index(module, origin, index)
+            }
+            None if opts.ids.is_empty() => {
+                skipped_no_origin += 1;
+                continue;
+            }
+            // Installed from a file, but asked for by name.
+            None => from_catalog(module, &mut catalog),
         };
-        if !indexes.contains_key(origin) {
-            let index = fetch_index(origin, tmp)
-                .map_err(|error| failed.push((m.manifest.id.clone(), error)))
-                .ok();
-            indexes.insert(origin.clone(), index);
-        }
-        let Some(index) = &indexes[origin] else {
-            continue;
-        };
-        let Some(entry) = index.modules.get(&m.manifest.id) else {
-            eprintln!("• {}: not listed by its origin, skipping", m.manifest.id);
-            continue;
-        };
-        let installed = m.manifest.semver()?;
-        let available = semver::Version::parse(&entry.version).map_err(|e| {
-            bail(
-                exit::VALIDATION,
-                format!("origin lists bad version for {}: {e}", m.manifest.id),
-            )
-        })?;
-        if available > installed {
-            candidates.push(Candidate {
-                id: m.manifest.id.clone(),
-                installed,
-                available,
-                package_url: resolve_url(origin, &entry.url),
-                sha256: entry.sha256.to_lowercase(),
-                tier_b: m.manifest.is_tier_b(),
-            });
+        match found {
+            Ok(Some(candidate)) => candidates.push(candidate),
+            Ok(None) => {}
+            Err(error) => failed.push((id.clone(), error)),
         }
     }
 
@@ -226,46 +207,11 @@ pub fn cmd_update(
             if c.tier_b { "  [Tier B]" } else { "" }
         );
     }
-    let mut updated: Vec<String> = Vec::new();
-    if !dry_run {
-        if let Some(blocked) = candidates.iter().find(|c| c.tier_b && !allow_patches) {
-            return Err(bail(
-                exit::NEEDS_ALLOW_PATCHES,
-                format!(
-                    "{} is a Tier B update: its patches may have changed.\nReview the new version, then re-run with --allow-patches",
-                    blocked.id
-                ),
-            ));
-        }
-        // Everything is on disk before the first change, so the installs follow
-        // each other closely and the shell reloads once.
-        let mut ready: Vec<(&Candidate, PathBuf)> = Vec::new();
-        for c in &candidates {
-            events::stage(&c.id, "download");
-            match fetch_package(c, tmp, max_size) {
-                Ok(file) => ready.push((c, file)),
-                Err(error) => failed.push((c.id.clone(), error)),
-            }
-        }
-        for (c, file) in &ready {
-            // No origin given: the recorded one stays.
-            let result = install::install_one(
-                file,
-                &InstallOpts {
-                    allow_patches,
-                    max_size,
-                    defer_reload: true,
-                    ..Default::default()
-                },
-            );
-            match result {
-                Ok(()) => updated.push(c.id.clone()),
-                Err(error) => failed.push((c.id.clone(), error)),
-            }
-        }
-        if !updated.is_empty() {
-            install::reload()?;
-        }
+    let mut outcome = Outcome::default();
+    if !opts.dry_run && !candidates.is_empty() {
+        let items = download(&candidates, &reg, &mut catalog, opts, tmp, &mut failed);
+        outcome = batch::run(items, OnFailure::Continue)?;
+        failed.append(&mut outcome.failed);
     }
 
     events::set_data(json!({
@@ -275,7 +221,8 @@ pub fn cmd_update(
             "available": c.available.to_string(),
             "tierB": c.tier_b,
         })).collect::<Vec<_>>(),
-        "updated": updated,
+        "added": outcome.added,
+        "updated": outcome.updated,
         "failed": failed.iter().map(|(id, error)| json!({
             "id": id,
             "kind": exit::kind_of(error),
@@ -297,10 +244,169 @@ pub fn cmd_update(
                 String::new()
             }
         );
-    } else if !dry_run {
-        println!("✓ updated {} module(s)", updated.len());
+    } else if !opts.dry_run {
+        println!("✓ updated {} module(s)", outcome.updated.len());
     }
     Ok(())
+}
+
+fn wanted_modules<'a>(reg: &'a Registry, ids: &[String]) -> Result<Vec<&'a InstalledModule>> {
+    if ids.is_empty() {
+        return Ok(reg.modules.iter().collect());
+    }
+    if let Some(unknown) = ids.iter().find(|id| reg.get(id).is_none()) {
+        return Err(bail(exit::USAGE, format!("no such module: {unknown}")));
+    }
+    Ok(reg
+        .modules
+        .iter()
+        .filter(|module| ids.contains(&module.manifest.id))
+        .collect())
+}
+
+fn from_index(
+    module: &InstalledModule,
+    origin: &str,
+    index: &Result<Index>,
+) -> Result<Option<Candidate>> {
+    let id = &module.manifest.id;
+    let index = index.as_ref().map_err(exit::again)?;
+    let Some(entry) = index.modules.get(id) else {
+        eprintln!("• {id}: not listed by its origin, skipping");
+        return Ok(None);
+    };
+    let installed = module.manifest.semver()?;
+    let available = semver::Version::parse(&entry.version).map_err(|e| {
+        bail(
+            exit::VALIDATION,
+            format!("origin lists bad version for {id}: {e}"),
+        )
+    })?;
+    Ok((available > installed).then(|| Candidate {
+        id: id.clone(),
+        installed,
+        available,
+        package_url: resolve_url(origin, &entry.url),
+        sha256: entry.sha256.to_lowercase(),
+        tier_b: module.manifest.is_tier_b(),
+        new_origin: None,
+    }))
+}
+
+/// The catalog, downloaded only when an update needs it.
+#[derive(Default)]
+struct LazyCatalog(Option<Result<Catalog>>);
+
+impl LazyCatalog {
+    fn get(&mut self) -> Result<&Catalog> {
+        self.0
+            .get_or_insert_with(|| catalog::load(false))
+            .as_ref()
+            .map_err(exit::again)
+    }
+}
+
+fn from_catalog(module: &InstalledModule, catalog: &mut LazyCatalog) -> Result<Option<Candidate>> {
+    let id = &module.manifest.id;
+    let known = catalog
+        .get()
+        .ok()
+        .and_then(|catalog| Some((catalog.get(id)?, &catalog.index_url)));
+    let Some((entry, index_url)) = known else {
+        return Err(bail(
+            exit::USAGE,
+            format!("{id} has no recorded origin; reinstall with --origin <index-url>"),
+        ));
+    };
+    let installed = module.manifest.semver()?;
+    Ok((entry.version > installed).then(|| Candidate {
+        id: id.clone(),
+        installed,
+        available: entry.version.clone(),
+        package_url: entry.url.clone(),
+        sha256: entry.sha256.clone(),
+        tier_b: module.manifest.is_tier_b(),
+        new_origin: Some(index_url.clone()),
+    }))
+}
+
+/// Everything is on disk before the first change, so the installs follow each
+/// other closely. Includes what the new versions need and nobody has yet.
+fn download(
+    candidates: &[Candidate],
+    reg: &Registry,
+    catalog: &mut LazyCatalog,
+    opts: &UpdateOpts,
+    tmp: &Path,
+    failed: &mut Failures,
+) -> Vec<Item> {
+    let install_opts = |origin: Option<String>| InstallOpts {
+        consent: opts.consent.clone(),
+        max_size: opts.max_size,
+        origin,
+        ..Default::default()
+    };
+    let mut items = Vec::new();
+    let mut needs: Vec<ModuleReq> = Vec::new();
+    // What will be there afterwards.
+    let mut versions: BTreeMap<String, semver::Version> = reg
+        .modules
+        .iter()
+        .filter_map(|m| Some((m.manifest.id.clone(), m.manifest.semver().ok()?)))
+        .collect();
+    for c in candidates {
+        events::stage(&c.id, "download");
+        let fetched = fetch_package(c, tmp, opts.max_size)
+            .and_then(|file| Ok((ops::read_needs(&file, opts.max_size)?, file)));
+        match fetched {
+            Ok((wanted, file)) => {
+                versions.insert(c.id.clone(), c.available.clone());
+                needs.extend(wanted);
+                items.push(Item {
+                    id: Some(c.id.clone()),
+                    source: file,
+                    opts: install_opts(c.new_origin.clone()),
+                    // Removed or updated by someone else: not ours any more.
+                    expects: Expects::Exactly(c.installed.clone()),
+                });
+            }
+            Err(error) => failed.push((c.id.clone(), error)),
+        }
+    }
+    for need in needs {
+        let covered = |versions: &BTreeMap<String, semver::Version>| {
+            versions
+                .get(&need.id)
+                .is_some_and(|version| batch::meets(&need, version))
+        };
+        // Not in the catalog either: the module that needs it says so.
+        if covered(&versions) {
+            continue;
+        }
+        let Ok(catalog) = catalog.get() else { continue };
+        let Ok(plan) = catalog.install_plan(&need.id, reg) else {
+            continue;
+        };
+        for entry in plan {
+            if versions.get(&entry.id) >= Some(&entry.version) {
+                continue;
+            }
+            events::stage(&entry.id, "download");
+            match catalog::fetch_package(entry, tmp, opts.max_size) {
+                Ok(file) => {
+                    versions.insert(entry.id.clone(), entry.version.clone());
+                    items.push(Item {
+                        id: Some(entry.id.clone()),
+                        source: file,
+                        opts: install_opts(Some(catalog.index_url.clone())),
+                        expects: Expects::OlderThan(entry.version.clone()),
+                    });
+                }
+                Err(error) => failed.push((entry.id.clone(), error)),
+            }
+        }
+    }
+    items
 }
 
 fn fetch_package(candidate: &Candidate, tmp: &Path, max_size: u64) -> Result<PathBuf> {

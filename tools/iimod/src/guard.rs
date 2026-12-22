@@ -129,8 +129,12 @@ pub fn cmd_run() -> Result<()> {
     }
     // The click may come much later: another iimod may be busy by then.
     registry::set_lock_wait(Duration::from_secs(120));
-    match recovery::cmd_reapply() {
-        Ok(()) => notify(&[text.done, ""]),
+    match recovery::reapply() {
+        Ok(issues) if issues.is_empty() => notify(&[text.done, ""]),
+        Ok(issues) => {
+            let ids: Vec<&str> = issues.iter().map(|(id, _)| id.as_str()).collect();
+            notify(&[text.partly, &ids.join(", ")])
+        }
         Err(error) => {
             let _ = notify(&[text.failed, &error.to_string()]);
             Err(error)
@@ -185,6 +189,7 @@ struct Words {
     body: &'static str,
     action: &'static str,
     done: &'static str,
+    partly: &'static str,
     failed: &'static str,
 }
 
@@ -195,6 +200,7 @@ fn words(language: &str) -> &'static Words {
             body: "dots-hyprland 更新时换掉了桌面的文件。重新应用后，模块就会回来。",
             action: "重新应用",
             done: "模块都回来了",
+            partly: "这些模块不支持新的桌面版本",
             failed: "重新应用失败",
         },
         other if other.starts_with("zh") => &Words {
@@ -202,6 +208,7 @@ fn words(language: &str) -> &'static Words {
             body: "dots-hyprland 更新時換掉了桌面的檔案。重新套用後，模塊就會回來。",
             action: "重新套用",
             done: "模塊都回來了",
+            partly: "這些模塊不支援新的桌面版本",
             failed: "重新套用失敗",
         },
         _ => &Words {
@@ -210,6 +217,7 @@ fn words(language: &str) -> &'static Words {
                 "A dots-hyprland update replaced the desktop's files. Reapply to bring them back.",
             action: "Reapply",
             done: "Your modules are back",
+            partly: "These modules do not work with the new desktop version",
             failed: "Reapplying failed",
         },
     }

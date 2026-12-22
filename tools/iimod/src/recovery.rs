@@ -4,6 +4,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::events;
 use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, HostBundle, MutationMode};
@@ -18,7 +19,8 @@ use crate::registry::{self, ModuleState, Registry};
 use crate::store::{self, BackupSet};
 use crate::translations;
 
-type ReapplyIssues = Vec<(String, String)>;
+/// Module id → why it stays off.
+pub(crate) type ReapplyIssues = Vec<(String, String)>;
 
 struct ReapplyIssue {
     id: String,
@@ -42,10 +44,24 @@ pub fn cmd_repair(id: Option<&str>) -> Result<()> {
 }
 
 pub fn cmd_reapply() -> Result<()> {
+    let issues = reapply()?;
+    events::set_data(serde_json::json!({
+        "issues": issues.iter()
+            .map(|(id, reason)| serde_json::json!({ "id": id, "reason": reason }))
+            .collect::<Vec<_>>(),
+    }));
+    Ok(())
+}
+
+/// The modules that could not come back are in the answer; they are no error.
+pub(crate) fn reapply() -> Result<ReapplyIssues> {
+    // Locked before the copy: rolling back must not undo what someone else
+    // did while this one was waiting.
+    let lock = hoststate::lock_for_mutation()?;
     let backups = BackupSet::create()?;
     backups.add_tree("host-state", &paths::host_state_dir())?;
-    let mutation = match hoststate::mutation_preflight(MutationMode::Reapply) {
-        Ok(mutation) => mutation,
+    let mutation = match hoststate::choose_host(MutationMode::Reapply) {
+        Ok(choice) => choice.under(lock),
         Err(error) => {
             rollback_reapply_host_state(&backups);
             return Err(error);
@@ -119,7 +135,7 @@ pub fn cmd_reapply() -> Result<()> {
             reapply_empty_registry(&registry, &mutation, &stock_targets)?;
             return Ok(Vec::new());
         }
-        crate::events::stage("", "reapply");
+        events::stage("", "reapply");
         let mut issues = probe_modules(&mut registry, &order, &ii);
         refresh_pristine_snapshots(&stock_targets, &ii)?;
         restore_surviving_payloads(&mut registry, &order, &mut issues)?;
@@ -142,7 +158,7 @@ pub fn cmd_reapply() -> Result<()> {
     if !registry.modules.is_empty() {
         print_reapply_result(&issues);
     }
-    Ok(())
+    Ok(issues)
 }
 
 fn begin_reapply_journal(

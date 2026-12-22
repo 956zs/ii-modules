@@ -1,21 +1,22 @@
 //! Install transaction: validate, dry-run, mutate, rollback, and commit.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::Result;
 
+use crate::batch;
 use crate::catalog;
 use crate::events;
 use crate::exit::{self, bail};
 use crate::hostpatch;
-use crate::hoststate::{self, HostBundle, MutationMode};
+use crate::hoststate::{HostBundle, MutationContext};
 use crate::manifest::{self, Manifest};
 use crate::ops::{
     all_stock_targets, check_deps_conflicts, full_patch_set, load_payload, module_import_ids,
-    patch_records_for, project_enabled, recompose_all, validate_payload, wipe_banner,
-    write_index_projection, Payload, HOST_FILES,
+    patch_records_for, project_enabled, recompose_all, validate_payload, validate_stored_payload,
+    wipe_banner, write_index_projection, Payload, HOST_FILES,
 };
 use crate::patch::{self, PatchInstance};
 use crate::paths;
@@ -32,9 +33,74 @@ const BACKUPS_TO_KEEP: usize = 10;
 type ModuleDicts = BTreeMap<String, BTreeMap<String, String>>;
 type PatchRecords = BTreeMap<String, Vec<PatchInstance>>;
 
+/// Which stock files the owner agreed to have changed.
+#[derive(Clone, Default)]
+pub enum Consent {
+    /// Not asked.
+    #[default]
+    None,
+    /// These, and those the installed version of the same module changes
+    /// already.
+    Files(Vec<String>),
+    /// Whatever the packages bring.
+    All,
+}
+
+impl Consent {
+    pub fn from_args(all: bool, files: Option<Vec<String>>) -> Consent {
+        match files {
+            Some(files) => Consent::Files(files),
+            None if all => Consent::All,
+            None => Consent::None,
+        }
+    }
+
+    /// The files out of `patched` that still need an answer. `installed` is the
+    /// version of the same module that is there now.
+    pub(crate) fn open_questions<'a>(
+        &self,
+        patched: impl Iterator<Item = &'a String>,
+        installed: Option<&InstalledModule>,
+    ) -> Vec<String> {
+        patched
+            .filter(|file| match self {
+                Consent::None => true,
+                Consent::All => false,
+                Consent::Files(agreed) => {
+                    !agreed.contains(file)
+                        && !installed.is_some_and(|m| m.patch_records.contains_key(*file))
+                }
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+/// `open`: module id → stock files without consent. The files are also the
+/// result's data, so the store page can ask about exactly these.
+pub(crate) fn require_consent(open: &BTreeMap<String, Vec<String>>) -> Result<()> {
+    if open.values().all(Vec::is_empty) {
+        return Ok(());
+    }
+    let files: BTreeSet<&String> = open.values().flatten().collect();
+    events::set_data(serde_json::json!({ "patches": files }));
+    let lines: Vec<String> = open
+        .iter()
+        .filter(|(_, files)| !files.is_empty())
+        .map(|(id, files)| format!("  {id}: {}", files.join(", ")))
+        .collect();
+    Err(bail(
+        exit::NEEDS_ALLOW_PATCHES,
+        format!(
+            "this changes stock files:\n{}\nReview the patches and capabilities, then re-run with --allow-patches to agree.",
+            lines.join("\n")
+        ),
+    ))
+}
+
 #[derive(Clone, Default)]
 pub struct InstallOpts {
-    pub allow_patches: bool,
+    pub consent: Consent,
     pub reinstall: bool,
     pub no_enable: bool,
     pub max_size: u64,
@@ -49,15 +115,12 @@ pub struct InstallOpts {
     /// Putting back a removed module: its folder is iimod's own copy, not
     /// someone's work in progress.
     pub restoring: bool,
-    /// More installs follow: whoever asks for this calls `reload` at the end,
-    /// so the shell starts over once and not once per module.
-    pub defer_reload: bool,
 }
 
-struct InstallCandidate {
+pub(crate) struct InstallCandidate {
     payload: Payload,
-    manifest: Manifest,
-    patch_records: PatchRecords,
+    pub(crate) manifest: Manifest,
+    pub(crate) patch_records: PatchRecords,
 }
 
 struct PreparedInstall {
@@ -96,7 +159,7 @@ pub fn cmd_install(source: &Path, opts: &InstallOpts) -> Result<()> {
                 }
                 require_sha256(source, expected, &source.display().to_string())?;
             }
-            install_one(source, opts)
+            batch::install_one(source, opts)
         }
     }
 }
@@ -114,11 +177,6 @@ pub(crate) fn require_sha256(file: &Path, expected: &str, label: &str) -> Result
         exit::INTEGRITY,
         format!("{label}: package sha256 mismatch\n  expected: {expected}\n  got:      {digest}"),
     ))
-}
-
-/// The reload that `defer_reload` put off.
-pub(crate) fn reload() -> Result<()> {
-    reload_and_reconcile(&registry::load()?)
 }
 
 fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
@@ -147,21 +205,19 @@ fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
             return Ok(());
         }
     }
-    // Everything that can stop the last step should stop the first one.
-    let patched: Vec<String> = plan
-        .iter()
-        .filter(|entry| !entry.patches.is_empty())
-        .map(|entry| format!("  {}: {}", entry.id, entry.patches.join(", ")))
-        .collect();
-    if !patched.is_empty() && !opts.allow_patches {
-        return Err(bail(
-            exit::NEEDS_ALLOW_PATCHES,
-            format!(
-                "this changes stock files:\n{}\nRe-run with --allow-patches to agree.",
-                patched.join("\n")
-            ),
-        ));
-    }
+    // Known before the downloads; what the packages really contain is checked
+    // again when they are here.
+    require_consent(
+        &plan
+            .iter()
+            .map(|entry| {
+                let open = opts
+                    .consent
+                    .open_questions(entry.patches.iter(), registry.get(&entry.id));
+                (entry.id.clone(), open)
+            })
+            .collect(),
+    )?;
     let missing: Vec<String> = plan
         .iter()
         .flat_map(|entry| &entry.requires.system)
@@ -175,33 +231,34 @@ fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
         ));
     }
 
-    // All downloads first: a bad connection must not leave half of it behind.
     let scratch = Scratch::new("fetch")?;
-    let mut files = Vec::new();
+    let mut items = Vec::new();
     for entry in &plan {
         events::stage(&entry.id, "download");
         println!("{} {}", entry.id, entry.version);
-        let file = scratch.path().join(format!("{}.iimod", entry.id));
-        crate::update::curl_fetch(&entry.url, &file, opts.max_size)?;
-        require_sha256(&file, &entry.sha256, &entry.id)?;
-        files.push(file);
-    }
-    for (entry, file) in plan.iter().zip(&files) {
-        install_one(
-            file,
-            &InstallOpts {
+        let reinstall = opts.reinstall && entry.id == id;
+        items.push(batch::Item {
+            id: Some(entry.id.clone()),
+            source: catalog::fetch_package(entry, scratch.path(), opts.max_size)?,
+            opts: InstallOpts {
                 origin: opts
                     .origin
                     .clone()
                     .or_else(|| Some(catalog.index_url.clone())),
                 no_enable: opts.no_enable && entry.id == id,
-                reinstall: opts.reinstall && entry.id == id,
-                defer_reload: true,
+                reinstall,
                 ..opts.clone()
             },
-        )?;
+            expects: if reinstall {
+                batch::Expects::Anything
+            } else {
+                batch::Expects::OlderThan(entry.version.clone())
+            },
+        });
     }
-    reload()
+    let outcome = batch::run(items, batch::OnFailure::Stop)?;
+    outcome.report();
+    outcome.into_result()
 }
 
 /// Download a package, and default the update origin to the sibling
@@ -228,16 +285,17 @@ fn install_url(url: &str, opts: &InstallOpts) -> Result<()> {
     if let Some(i) = url.rfind('/') {
         opts.derived_origin = Some(format!("{}/index.json", &url[..i]));
     }
-    install_one(&file, &opts)
+    batch::install_one(&file, &opts)
 }
 
-/// Install one payload folder or package file.
-pub(crate) fn install_one(source: &Path, opts: &InstallOpts) -> Result<()> {
-    let mutation = hoststate::mutation_preflight(MutationMode::Normal)?;
-    let registry = registry::load()?;
-    reject_wiped_tree(&registry)?;
-
-    let Some(mut prepared) = prepare_install(source, opts, registry, mutation.host())? else {
+/// Install a package that has been read, checked and agreed to.
+pub(crate) fn install_candidate(
+    candidate: InstallCandidate,
+    opts: &InstallOpts,
+    mutation: &MutationContext,
+) -> Result<()> {
+    let Some(mut prepared) = prepare_install(candidate, opts, registry::load()?, mutation.host())?
+    else {
         return Ok(());
     };
     events::stage(&prepared.candidate.manifest.id, "install");
@@ -245,7 +303,7 @@ pub(crate) fn install_one(source: &Path, opts: &InstallOpts) -> Result<()> {
     let backups = begin_install_journal(&prepared)?;
     let result = apply_install_mutation(&mut prepared, mutation.host())
         .and_then(|_| mutation.activate_after_host_write())
-        .and_then(|_| commit_install(&prepared, opts.defer_reload));
+        .and_then(|_| commit_install(&prepared));
     if let Err(e) = result {
         eprintln!("install failed — rolling back: {e}");
         rollback_install(&prepared, &backups);
@@ -254,7 +312,7 @@ pub(crate) fn install_one(source: &Path, opts: &InstallOpts) -> Result<()> {
     Ok(())
 }
 
-fn reject_wiped_tree(registry: &Registry) -> Result<()> {
+pub(crate) fn reject_wiped_tree(registry: &Registry) -> Result<()> {
     if !wipe_banner(registry) {
         return Ok(());
     }
@@ -264,13 +322,29 @@ fn reject_wiped_tree(registry: &Registry) -> Result<()> {
     ))
 }
 
+/// The registry as it would be with this module installed, or None when there
+/// is nothing to do. Changes nothing.
+pub(crate) fn rehearse(
+    candidate: &InstallCandidate,
+    opts: &InstallOpts,
+    registry: &Registry,
+    host: &HostBundle,
+) -> Result<Option<Registry>> {
+    if let InstallReadiness::AlreadyCurrent = assess_candidate(candidate, registry, opts)? {
+        return Ok(None);
+    }
+    let next = registry_with_candidate(registry, candidate, None, opts.no_enable)?;
+    let targets = all_stock_targets(host, &next, Some(registry));
+    dry_run_stock_composition(host, &next, &targets)?;
+    Ok(Some(next))
+}
+
 fn prepare_install(
-    source: &Path,
+    candidate: InstallCandidate,
     opts: &InstallOpts,
     registry: Registry,
     host: &HostBundle,
 ) -> Result<Option<PreparedInstall>> {
-    let candidate = load_candidate(source, opts)?;
     let readiness = assess_candidate(&candidate, &registry, opts)?;
     let upgrading = match readiness {
         InstallReadiness::AlreadyCurrent => return Ok(None),
@@ -318,9 +392,15 @@ fn prepare_install(
     }))
 }
 
-fn load_candidate(source: &Path, opts: &InstallOpts) -> Result<InstallCandidate> {
+pub(crate) fn load_candidate(source: &Path, opts: &InstallOpts) -> Result<InstallCandidate> {
     let payload = load_payload(source, opts.max_size)?;
-    let (manifest, warnings) = validate_payload(&payload.dir)?;
+    let (manifest, warnings) = if opts.restoring {
+        // It was good enough when it was installed.
+        let id = source.file_name().and_then(|name| name.to_str());
+        validate_stored_payload(&payload.dir, id.unwrap_or_default())?
+    } else {
+        validate_payload(&payload.dir)?
+    };
     for w in &warnings {
         eprintln!("warning: {w}");
     }
@@ -357,22 +437,7 @@ fn assess_candidate(
 
     check_deps_conflicts(manifest, registry)?;
     probe::require(&paths::ii_root(), &manifest.compat.probes)?;
-    require_patch_permission(manifest, opts)?;
     Ok(InstallReadiness::Proceed { upgrading })
-}
-
-fn require_patch_permission(manifest: &Manifest, opts: &InstallOpts) -> Result<()> {
-    if !manifest.is_tier_b() || opts.allow_patches {
-        return Ok(());
-    }
-    let files: Vec<&str> = manifest.patches.iter().map(|p| p.file.as_str()).collect();
-    Err(bail(
-        exit::NEEDS_ALLOW_PATCHES,
-        format!(
-            "{} is a Tier B module: it modifies stock files {:?}.\nReview manifest patches[] and capabilities, then re-run with --allow-patches",
-            manifest.id, files
-        ),
-    ))
 }
 
 fn registry_with_candidate(
@@ -577,13 +642,10 @@ fn rollback_install(prepared: &PreparedInstall, backups: &BackupSet) {
     let _ = std::fs::remove_file(paths::journal_path());
 }
 
-fn commit_install(prepared: &PreparedInstall, defer_reload: bool) -> Result<()> {
+fn commit_install(prepared: &PreparedInstall) -> Result<()> {
     registry::save(&prepared.next)?;
     project_new_state(&prepared.next)?;
     store::prune_backups(BACKUPS_TO_KEEP)?;
-    if !defer_reload {
-        reload_and_reconcile(&prepared.next)?;
-    }
     print_install_result(prepared);
     Ok(())
 }
@@ -595,7 +657,7 @@ fn project_new_state(registry: &Registry) -> Result<()> {
     Ok(())
 }
 
-fn reload_and_reconcile(registry: &Registry) -> Result<()> {
+pub(crate) fn reload_and_reconcile(registry: &Registry) -> Result<()> {
     if !qs::trigger_reload() {
         eprintln!("note: could not trigger a shell reload (shell not running?) — changes apply on next start");
         return Ok(());

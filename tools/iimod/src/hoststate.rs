@@ -269,8 +269,33 @@ fn compare_generations(
 }
 
 pub fn mutation_preflight(mode: MutationMode) -> Result<MutationContext> {
+    let lock = lock_for_mutation()?;
+    Ok(choose_host(mode)?.under(lock))
+}
+
+pub fn lock_for_mutation() -> Result<Lock> {
     registry::install_legacy_fence()?;
-    let lock = Lock::acquire()?;
+    Lock::acquire()
+}
+
+/// The host a mutation works with, before it holds the lock that goes with it.
+pub struct HostChoice {
+    host: HostBundle,
+    activate_after_write: bool,
+}
+
+impl HostChoice {
+    pub fn under(self, lock: Lock) -> MutationContext {
+        MutationContext {
+            _lock: lock,
+            host: self.host,
+            activate_after_write: self.activate_after_write,
+        }
+    }
+}
+
+/// Call it with the lock held: it may store a new host generation.
+pub fn choose_host(mode: MutationMode) -> Result<HostChoice> {
     let candidate = candidate_bundle();
 
     let (host, activate_after_write) = match read_current()? {
@@ -302,8 +327,7 @@ pub fn mutation_preflight(mode: MutationMode) -> Result<MutationContext> {
         }
     };
 
-    Ok(MutationContext {
-        _lock: lock,
+    Ok(HostChoice {
         host,
         activate_after_write,
     })

@@ -12,8 +12,11 @@ use crate::hoststate::{self, HostBundle};
 use crate::ops::{full_patch_set, leftover_patches, module_import_ids, wipe_banner, Leftover};
 use crate::patch;
 use crate::paths;
-use crate::registry::{self, InstalledModule, Registry};
+use crate::registry::{self, InstalledModule, ModuleState, Registry};
 use crate::store;
+
+/// States of modules a reapply had to leave out.
+const LEFT_OUT: [&str; 2] = ["incompatible", "blocked-by-dep"];
 
 /// What is installed compared with what should be.
 pub(crate) struct Health {
@@ -33,9 +36,15 @@ impl Health {
     }
 
     /// Whether `iimod reapply` has something to put right. Nothing installed
-    /// means nothing to put back.
+    /// means nothing to put back, and it cannot help a module this shell
+    /// version has no place for.
     pub(crate) fn needs_reapply(&self) -> bool {
-        !self.modules.is_empty() && !self.intact()
+        let damaged = self
+            .modules
+            .iter()
+            .any(|(_, state)| *state != "intact" && !LEFT_OUT.contains(state));
+        !self.modules.is_empty()
+            && (self.wiped || damaged || !self.leftovers.is_empty() || self.host != "intact")
     }
 
     fn to_json(&self) -> serde_json::Value {
@@ -116,6 +125,11 @@ fn verify_module(
     module: &InstalledModule,
     ii: &Path,
 ) -> Result<&'static str> {
+    match module.state {
+        ModuleState::Incompatible => return Ok(LEFT_OUT[0]),
+        ModuleState::BlockedByDep => return Ok(LEFT_OUT[1]),
+        ModuleState::Enabled | ModuleState::Disabled => {}
+    }
     let file_state = module_file_state(module);
     if file_state != "intact" {
         return Ok(file_state);

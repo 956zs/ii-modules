@@ -46,6 +46,24 @@ pub fn network(message: impl Into<String>) -> anyhow::Error {
     })
 }
 
+/// Something else that is installed needs it.
+pub fn still_needed(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(ExitError {
+        code: DEPENDENCY,
+        message: message.into(),
+        kind: Some("needed"),
+    })
+}
+
+/// The same error once more, for another module it also stops.
+pub fn again(error: &anyhow::Error) -> anyhow::Error {
+    anyhow::Error::new(ExitError {
+        code: code_of(error),
+        message: error.to_string(),
+        kind: error.downcast_ref::<ExitError>().and_then(|e| e.kind),
+    })
+}
+
 /// Map an anyhow error to its exit code (INTERNAL if untagged).
 pub fn code_of(err: &anyhow::Error) -> i32 {
     err.downcast_ref::<ExitError>()

@@ -1,3 +1,4 @@
+mod batch;
 mod catalog;
 mod commands;
 mod doctor;
@@ -97,6 +98,10 @@ enum Command {
         /// Required for Tier B modules (they modify stock files)
         #[arg(long)]
         allow_patches: bool,
+        /// The same for these stock files only, separated by commas; files the
+        /// installed version already modifies are fine too. May be empty
+        #[arg(long, value_name = "FILES", value_parser = file_list, conflicts_with = "allow_patches")]
+        allow_patches_to: Option<FileList>,
         /// Reinstall even if the same version is already installed
         #[arg(long)]
         reinstall: bool,
@@ -117,20 +122,25 @@ enum Command {
     },
     /// Update modules from their recorded origin indexes
     Update {
-        /// Update one module (omit to update everything with an origin)
-        id: Option<String>,
+        /// Modules to update (omit to update everything with an origin)
+        ids: Vec<String>,
         /// Required when an update is a Tier B module (it modifies stock files)
         #[arg(long)]
         allow_patches: bool,
+        /// The same for these stock files only, separated by commas; files the
+        /// installed version already modifies are fine too. May be empty
+        #[arg(long, value_name = "FILES", value_parser = file_list, conflicts_with = "allow_patches")]
+        allow_patches_to: Option<FileList>,
         /// Report available updates without installing
         #[arg(long)]
         dry_run: bool,
         #[arg(long, default_value_t = pkg::DEFAULT_MAX_UNPACKED)]
         max_size: u64,
     },
-    /// Remove a module (refuses if others depend on it; see --cascade)
+    /// Remove modules (refuses if others depend on them; see --cascade)
     Uninstall {
-        id: String,
+        #[arg(required = true)]
+        ids: Vec<String>,
         /// Also remove all dependent modules (listed before removal)
         #[arg(long)]
         cascade: bool,
@@ -242,6 +252,19 @@ enum I18nCommand {
     },
 }
 
+/// A comma-separated list that may be empty.
+#[derive(Clone)]
+struct FileList(Vec<String>);
+
+fn file_list(text: &str) -> Result<FileList, String> {
+    Ok(FileList(
+        text.split(',')
+            .filter(|file| !file.is_empty())
+            .map(str::to_string)
+            .collect(),
+    ))
+}
+
 /// Longer than any single operation takes, so a queue of them gets through.
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
@@ -270,6 +293,7 @@ fn run(command: Command) -> anyhow::Result<()> {
         Command::Install {
             source,
             allow_patches,
+            allow_patches_to,
             reinstall,
             no_enable,
             origin,
@@ -279,7 +303,10 @@ fn run(command: Command) -> anyhow::Result<()> {
         } => install::cmd_install(
             &source,
             &install::InstallOpts {
-                allow_patches,
+                consent: install::Consent::from_args(
+                    allow_patches,
+                    allow_patches_to.map(|list| list.0),
+                ),
                 reinstall,
                 no_enable,
                 max_size,
@@ -302,12 +329,21 @@ fn run(command: Command) -> anyhow::Result<()> {
             look: pictures.map(|locale| catalog::Look { locale, accent }),
         }),
         Command::Update {
-            id,
+            ids,
             allow_patches,
+            allow_patches_to,
             dry_run,
             max_size,
-        } => update::cmd_update(id.as_deref(), allow_patches, dry_run, max_size),
-        Command::Uninstall { id, cascade } => commands::cmd_uninstall(&id, cascade),
+        } => update::cmd_update(&update::UpdateOpts {
+            ids,
+            consent: install::Consent::from_args(
+                allow_patches,
+                allow_patches_to.map(|list| list.0),
+            ),
+            dry_run,
+            max_size,
+        }),
+        Command::Uninstall { ids, cascade } => commands::cmd_uninstall(&ids, cascade),
         Command::Restore { ids } => trash::cmd_restore(&ids),
         Command::Enable { id } => commands::cmd_set_state(&id, true),
         Command::Disable { id } => commands::cmd_set_state(&id, false),

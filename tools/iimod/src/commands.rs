@@ -91,21 +91,29 @@ pub fn cmd_check(source: &Path, max_size: u64) -> Result<()> {
 // uninstall / enable / disable
 // ---------------------------------------------------------------------------
 
-pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
+pub fn cmd_uninstall(ids: &[String], cascade: bool) -> Result<()> {
     let mutation = hoststate::mutation_preflight(MutationMode::Normal)?;
     let mut registry = registry::load()?;
     reject_wiped_tree(&registry)?;
-    if registry.get(id).is_none() {
-        return Err(bail(exit::USAGE, format!("module {id:?} is not installed")));
+    let mut victims: Vec<String> = Vec::new();
+    for id in ids {
+        if registry.get(id).is_none() {
+            return Err(bail(exit::USAGE, format!("module {id:?} is not installed")));
+        }
+        if !victims.contains(id) {
+            victims.push(id.clone());
+        }
     }
-    let mut victims = registry.dependent_closure(id);
-    if !victims.is_empty() && !cascade {
-        return Err(bail(
-            exit::DEPENDENCY,
-            format!("modules depend on {id:?}: {victims:?}\nremove them first or pass --cascade"),
-        ));
+    for id in ids {
+        let mut others = registry.dependent_closure(id);
+        others.retain(|other| !victims.contains(other));
+        if !others.is_empty() && !cascade {
+            return Err(exit::still_needed(format!(
+                "modules depend on {id:?}: {others:?}\nremove them first or pass --cascade"
+            )));
+        }
+        victims.append(&mut others);
     }
-    victims.push(id.to_string());
     // Reverse topological: dependents before dependencies.
     let topo = registry.topological_order()?;
     victims.sort_by_key(|v| std::cmp::Reverse(topo.iter().position(|t| t == v)));
@@ -127,7 +135,9 @@ pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
     let stock_targets = all_stock_targets(mutation.host(), &previous_registry, None);
     let backups = begin_uninstall_backup(&victims, &translation_locales, &stock_targets)?;
     println!("removing: {victims:?}");
-    events::stage(id, "remove");
+    for victim in &victims {
+        events::stage(victim, "remove");
+    }
     let restorable: Vec<bool> = victims
         .iter()
         .map(|victim| {
@@ -137,6 +147,7 @@ pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
                 .is_ok()
         })
         .collect();
+    trash::prune(victims.len());
 
     let result = (|| {
         for victim in &victims {

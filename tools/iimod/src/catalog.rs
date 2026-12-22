@@ -276,6 +276,14 @@ fn prune_pictures(catalog: &Catalog) {
     }
 }
 
+/// Download the package of a catalog entry into `dir`.
+pub(crate) fn fetch_package(entry: &Entry, dir: &Path, max_size: u64) -> Result<PathBuf> {
+    let file = dir.join(format!("{}-{}.iimod", entry.id, entry.version));
+    update::curl_fetch(&entry.url, &file, max_size)?;
+    crate::install::require_sha256(&file, &entry.sha256, &entry.id)?;
+    Ok(file)
+}
+
 /// The catalog for an install: the cached copy while it is fresh.
 pub fn load(force_refresh: bool) -> Result<Catalog> {
     if !force_refresh {
@@ -585,16 +593,18 @@ pub fn cmd_search(opts: &SearchOpts) -> Result<()> {
         locale: "en_US".into(),
         accent: None,
     });
-    let show = |cached: &Cached, catalog: &Catalog| {
+    // The download takes a while; someone may install something meanwhile.
+    let show = |cached: &Cached, catalog: &Catalog| -> Result<()> {
         events::emit(json!({
             "event": "catalog",
-            "catalog": view(cached, catalog, &registry, &look),
+            "catalog": view(cached, catalog, &registry::load()?, &look),
         }));
+        Ok(())
     };
 
     if events::enabled() {
         if let Some((cached, catalog)) = &cached {
-            show(cached, catalog);
+            show(cached, catalog)?;
         }
     }
     let current = if opts.cached || (fresh && !opts.refresh) {
@@ -603,7 +613,7 @@ pub fn cmd_search(opts: &SearchOpts) -> Result<()> {
         match refresh(&registry) {
             Ok(new) => {
                 if events::enabled() {
-                    show(&new.0, &new.1);
+                    show(&new.0, &new.1)?;
                 }
                 new
             }
@@ -620,7 +630,7 @@ pub fn cmd_search(opts: &SearchOpts) -> Result<()> {
     };
     if events::enabled() {
         if opts.look.is_some() && !opts.cached && download_missing_pictures(&current.1, &look) {
-            show(&current.0, &current.1);
+            show(&current.0, &current.1)?;
         }
         return Ok(());
     }
