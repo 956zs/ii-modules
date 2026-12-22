@@ -197,6 +197,11 @@ sidecar can grow without breaking older packages or newer tools.
 - Installs that belong together (a module with its catalog dependencies, all
   updates, a restore) share one lock and go in dependencies first. Every
   package is validated and its patches are composed before the first change.
+  An install or restore is all or nothing; an update leaves out what fails.
+- A module that only comes along must meet the requirement, is never an older
+  version, never replaces a module from another origin, and never breaks the
+  requirement of a module outside the plan. Otherwise the module that needs it
+  fails with exit 5.
 - `system` entries are binaries that must resolve on `$PATH` (`bin` is a
   basename, no `/`).
 - Conflicts: installation is refused (exit 5) if the new module declares an
@@ -406,8 +411,8 @@ The reference tool can offer the reapply by itself: `iimod guard on` installs a
 systemd user path unit that watches `shell.qml` and `settings.qml`. When they
 have been quiet for ten seconds and `verify` asks for a reapply, it sends a
 notification with a button. Without that click nothing changes. A module that
-is `incompatible` or `blocked-by-dep` is no reason to ask: a reapply cannot
-help it.
+is `incompatible` or `blocked-by-dep` is no reason to ask until it would fit
+again; a reapply then brings it back switched off.
 
 ### 9.1 Machine output (reference tool)
 
@@ -433,7 +438,7 @@ one, the run was cut short.
 | `update` | the same, `updates` (what was found), and `failed`: `id`, `kind`, `message` |
 | `uninstall` | `removed` in order; `restorable` |
 | `reapply` | `issues`: `id` and `reason` of modules that stay off |
-| `verify` | `wiped`, `needsReapply`, `host`, `modules`, `leftovers` |
+| `verify` | `wiped`, `needsReapply`, `returning` (a module left out before would fit now), `host`, `modules`, `leftovers` |
 | any, with `needs-allow-patches` | `patches`: the files without consent |
 
 ## 10. Threat model (honest)
