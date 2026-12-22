@@ -38,20 +38,20 @@ impl Health {
             && self.host == "intact"
     }
 
-    /// Whether `iimod reapply` has something to put right. Nothing installed
-    /// means nothing to put back, and it cannot help a module that still does
-    /// not fit.
-    pub(crate) fn needs_reapply(&self) -> bool {
+    /// Something that was installed is not there as it should be. A module
+    /// this shell version has no place for is not damage.
+    pub(crate) fn is_damaged(&self) -> bool {
         let damaged = self
             .modules
             .iter()
             .any(|(_, state)| *state != "intact" && !LEFT_OUT.contains(state));
         !self.modules.is_empty()
-            && (self.wiped
-                || damaged
-                || self.returning
-                || !self.leftovers.is_empty()
-                || self.host != "intact")
+            && (self.wiped || damaged || !self.leftovers.is_empty() || self.host != "intact")
+    }
+
+    /// Whether `iimod reapply` has something to put right.
+    fn needs_reapply(&self) -> bool {
+        self.is_damaged() || self.returning
     }
 
     fn to_json(&self) -> serde_json::Value {

@@ -409,10 +409,11 @@ Every iimod invocation checks for the wiped state and prints a prominent
 
 The reference tool can offer the reapply by itself: `iimod guard on` installs a
 systemd user path unit that watches `shell.qml` and `settings.qml`. When they
-have been quiet for ten seconds and `verify` asks for a reapply, it sends a
-notification with a button. Without that click nothing changes. A module that
-is `incompatible` or `blocked-by-dep` is no reason to ask until it would fit
-again; a reapply then brings it back switched off.
+have been quiet for ten seconds and something installed is missing or damaged,
+it sends a notification with a button. Without that click nothing changes. A
+module that is `incompatible` or `blocked-by-dep` is no reason to ask. When it
+would fit again, `verify` reports `returning`, the Modules page says so, and a
+reapply brings it back switched off.
 
 ### 9.1 Machine output (reference tool)
 

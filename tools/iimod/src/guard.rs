@@ -119,7 +119,7 @@ pub fn cmd_run() -> Result<()> {
         return Ok(());
     }
     wait_until_settled();
-    if !verify::check()?.needs_reapply() {
+    if !verify::check()?.is_damaged() {
         println!("modules are in place");
         return Ok(());
     }

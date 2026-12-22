@@ -364,7 +364,7 @@ fn download(
         origin,
         ..Default::default()
     };
-    let mut fetched = Vec::new();
+    let mut fetched: Vec<Fetched> = Vec::new();
     for c in candidates {
         events::stage(&c.id, "download");
         let package = fetch_package(c, tmp, opts.max_size)
@@ -375,30 +375,26 @@ fn download(
         }
     }
 
-    let mut plan = Along::new(reg, fetched.iter().map(|(c, _, _)| *c));
-    let mut items = Vec::new();
-    for (c, needs, file) in fetched {
-        let mut covered = plan.with(&c.id, &needs, catalog);
-        if covered.is_err() && catalog.refresh() {
-            covered = plan.with(&c.id, &needs, catalog);
-        }
-        match covered {
-            Ok(next) => plan = next,
-            Err(error) => {
-                failed.push((c.id.clone(), error));
-                continue;
-            }
-        }
-        items.push(Item {
+    // One catalog for the whole plan. If it lacks something, the cached copy
+    // may be behind what the indexes offer.
+    let (mut along, mut uncovered) = plan_along(reg, &fetched, catalog);
+    if !uncovered.is_empty() && catalog.refresh() {
+        (along, uncovered) = plan_along(reg, &fetched, catalog);
+    }
+    let mut items: Vec<Item> = fetched
+        .into_iter()
+        .filter(|(c, _, _)| !uncovered.iter().any(|(id, _)| *id == c.id))
+        .map(|(c, _, file)| Item {
             id: Some(c.id.clone()),
             source: file,
             opts: install_opts(c.new_origin.clone()),
             // Removed or updated by someone else: not ours any more.
             expects: Expects::Exactly(Some(c.installed.clone())),
             needed_by: Vec::new(),
-        });
-    }
-    for extra in plan.extras {
+        })
+        .collect();
+    failed.append(&mut uncovered);
+    for extra in along.extras {
         let id = &extra.entry.id;
         events::stage(id, "download");
         match catalog::fetch_package(&extra.entry, tmp, opts.max_size) {
@@ -413,6 +409,25 @@ fn download(
         }
     }
     items
+}
+
+type Fetched<'a> = (&'a Candidate, Vec<ModuleReq>, PathBuf);
+
+/// What has to come along, and the updates for which that is not possible.
+fn plan_along<'a>(
+    reg: &'a Registry,
+    fetched: &[Fetched<'a>],
+    catalog: &mut LazyCatalog,
+) -> (Along<'a>, Failures) {
+    let mut along = Along::new(reg, fetched.iter().map(|(c, _, _)| *c));
+    let mut uncovered = Vec::new();
+    for (c, needs, _) in fetched {
+        match along.with(&c.id, needs, catalog) {
+            Ok(next) => along = next,
+            Err(error) => uncovered.push((c.id.clone(), error)),
+        }
+    }
+    (along, uncovered)
 }
 
 /// A module that comes along because an update needs it.
@@ -478,9 +493,14 @@ impl<'a> Along<'a> {
                     ),
                 )
             };
-            // An update of its own decides its version, not this one.
-            if self.updating.contains(&need.id.as_str()) {
-                return Err(missing());
+            // It has an update of its own, or the installed one would do.
+            // Which of them go in is not known yet; the batch sees what fits
+            // together.
+            let installed = self.reg.version(&need.id);
+            if self.updating.contains(&need.id.as_str())
+                || installed.is_some_and(|now| batch::meets(need, &now))
+            {
+                continue;
             }
             let catalog_now = catalog.get()?;
             let index_url = catalog_now.index_url.clone();

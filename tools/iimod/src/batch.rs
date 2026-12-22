@@ -108,14 +108,17 @@ pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
     install::reject_wiped_tree(&before)?;
     let mut outcome = Outcome::default();
 
-    let packages = read_all(items, &before, on_failure, &mut outcome)?;
-    let packages = settle(
-        needed_first(packages),
-        &before,
-        mutation.host(),
-        on_failure,
-        &mut outcome,
-    )?;
+    let packages = needed_first(read_all(items, &before, on_failure, &mut outcome)?);
+    let (chosen, failed) = settle(&packages, &before, mutation.host(), on_failure)?;
+    for (index, error) in failed {
+        outcome.failed.push((packages[index].id().into(), error));
+    }
+    let packages: Vec<Package> = packages
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| chosen.contains(index))
+        .map(|(_, package)| package)
+        .collect();
     install::require_consent(&open_questions(&packages, &before))?;
 
     let mut done = Vec::new();
@@ -222,64 +225,103 @@ fn needed_first(mut waiting: Vec<Package>) -> Vec<Package> {
     sorted
 }
 
-/// Try the packages out in order until all that are left can go in together.
-/// Taking one out can take the ground from under another, so it starts over.
+/// Packages by their index; `all` has the needed ones first, so every sorted
+/// choice does too.
+type Choice = Vec<usize>;
+type Failures = Vec<(usize, anyhow::Error)>;
+
+/// Which packages go in together, and why the others do not.
 fn settle(
-    mut packages: Vec<Package>,
+    all: &[Package],
     before: &Registry,
     host: &HostBundle,
     on_failure: OnFailure,
-    outcome: &mut Outcome,
-) -> Result<Vec<Package>> {
-    loop {
-        drop_unneeded(&mut packages);
-        match rehearse(&packages, before, host) {
-            Ok(()) => return Ok(packages),
+) -> Result<(Choice, Failures)> {
+    let mut failed: Failures = Vec::new();
+    let mut chosen = needed(all, (0..all.len()).collect());
+    let mut news = loop {
+        match rehearse(all, &chosen, before, host) {
+            Ok(news) => break news,
             Err((_, error)) if on_failure == OnFailure::Stop => return Err(error),
             Err((index, error)) => {
-                let package = packages.remove(index);
-                outcome
-                    .failed
-                    .push((package.candidate.manifest.id.clone(), error));
+                failed.push((index, error));
+                chosen.retain(|other| *other != index);
+                chosen = needed(all, chosen);
             }
         }
+    };
+    // What one of them stumbled over may be out itself by now.
+    while let Some((bigger, now)) = failed.iter().find_map(|(index, _)| {
+        let along = (0..all.len()).filter(|i| !all[*i].needed_by.is_empty());
+        let mut wider: Choice = chosen
+            .iter()
+            .copied()
+            .chain(along)
+            .chain([*index])
+            .collect();
+        wider.sort_unstable();
+        wider.dedup();
+        let wider = needed(all, wider);
+        let news = wider
+            .contains(index)
+            .then(|| rehearse(all, &wider, before, host).ok())??;
+        Some((wider, news))
+    }) {
+        failed.retain(|(index, _)| !bigger.contains(index));
+        (chosen, news) = (bigger, now);
     }
+    Ok((news, failed))
 }
 
-fn drop_unneeded(packages: &mut Vec<Package>) {
+/// Without those that only come along for a module that is not in the choice.
+fn needed(all: &[Package], mut chosen: Choice) -> Choice {
     loop {
-        let ids: Vec<String> = packages.iter().map(|p| p.id().to_string()).collect();
-        packages
-            .retain(|p| p.needed_by.is_empty() || p.needed_by.iter().any(|id| ids.contains(id)));
-        if packages.len() == ids.len() {
-            return;
+        let ids: Vec<&str> = chosen.iter().map(|index| all[*index].id()).collect();
+        let kept: Choice = chosen
+            .iter()
+            .copied()
+            .filter(|index| {
+                let needed_by = &all[*index].needed_by;
+                needed_by.is_empty() || needed_by.iter().any(|id| ids.contains(&id.as_str()))
+            })
+            .collect();
+        if kept.len() == chosen.len() {
+            return kept;
         }
+        chosen = kept;
     }
 }
 
-/// The index of the first package that cannot go in, and why.
+/// Those that are not installed already, or the first package that cannot go
+/// in and why.
 fn rehearse(
-    packages: &[Package],
+    all: &[Package],
+    chosen: &Choice,
     before: &Registry,
     host: &HostBundle,
-) -> std::result::Result<(), (usize, anyhow::Error)> {
+) -> std::result::Result<Choice, (usize, anyhow::Error)> {
     let mut after = before.clone();
-    for (index, package) in packages.iter().enumerate() {
+    let mut news = Vec::new();
+    for index in chosen {
+        let package = &all[*index];
         match install::rehearse(&package.candidate, &package.opts, &after, host) {
-            Ok(Some(next)) => after = next,
+            Ok(Some(next)) => {
+                after = next;
+                news.push(*index);
+            }
             Ok(None) => {}
-            Err(error) => return Err((index, error)),
+            Err(error) => return Err((*index, error)),
         }
     }
     for unmet in newly_unmet(before, &after) {
-        let culprit = packages
+        let culprit = chosen
             .iter()
-            .position(|p| !p.needed_by.is_empty() && p.id() == unmet.need);
+            .find(|index| !all[**index].needed_by.is_empty() && all[**index].id() == unmet.need);
         if let Some(index) = culprit {
-            return Err((index, bail(exit::DEPENDENCY, unmet.text)));
+            return Err((*index, bail(exit::DEPENDENCY, unmet.text)));
         }
     }
-    Ok(())
+    Ok(news)
 }
 
 fn open_questions(packages: &[Package], before: &Registry) -> Vec<(String, Vec<String>)> {

@@ -113,8 +113,11 @@ fn prune_in(base: &Path, keep: usize) {
 pub fn cmd_restore(wanted: &[String]) -> Result<()> {
     let base = paths::trash_dir();
     let installed = registry::load()?;
-    let mut items = Vec::new();
+    let mut items: Vec<batch::Item> = Vec::new();
     for id in wanted {
+        if items.iter().any(|item| item.id.as_ref() == Some(id)) {
+            continue;
+        }
         if installed.get(id).is_some() {
             return Err(bail(exit::USAGE, format!("module {id:?} is installed")));
         }

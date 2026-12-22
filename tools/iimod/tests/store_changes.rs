@@ -564,6 +564,81 @@ fn an_update_that_fails_brings_nothing_along() {
     same(&w);
 }
 
+/// A module with a probe that no shell passes.
+fn unfit(mut extra: Value) -> Value {
+    extra["compat"] = json!({ "probes": [
+        { "type": "file-exists", "path": "modules/NotHere.qml", "reason": "needs it" },
+    ]});
+    extra
+}
+
+#[test]
+fn an_update_that_cannot_go_in_does_not_stand_in_the_way() {
+    let w = World::new("changes-in-the-way");
+    for id in ["aaa", "bbb", "ccc"] {
+        publish(&w, id, "1.0.0", json!({}));
+        w.expect(&["install", id, "--refresh"], 0);
+    }
+    // aaa goes with the bbb that is there; the new bbb does not fit.
+    publish(&w, "aaa", "1.1.0", needing("bbb", "^1"));
+    publish(&w, "bbb", "2.0.0", unfit(json!({})));
+    let answer = result(&w.expect(&["--json", "update", "aaa", "bbb"], 4));
+    assert_eq!(answer["data"]["updated"], json!(["aaa"]));
+    assert_eq!(answer["data"]["failed"][0]["id"], "bbb");
+    assert_eq!(answer["data"]["failed"].as_array().unwrap().len(), 1);
+
+    // It fits, but only comes along for one that does not.
+    publish(&w, "aaa", "1.2.0", needing("bbb", "^1"));
+    publish(&w, "bbb", "2.1.0", json!({}));
+    publish(&w, "ccc", "2.0.0", unfit(needing("bbb", "^2")));
+    let answer = result(&w.expect(&["--json", "update", "aaa", "ccc"], 4));
+    assert_eq!(answer["data"]["updated"], json!(["aaa"]));
+    assert_eq!(answer["data"]["failed"][0]["id"], "ccc");
+    assert_eq!(versions(&w), ["aaa 1.2.0", "bbb 1.0.0", "ccc 1.0.0"]);
+
+    // Both fit, but not together with what is there.
+    publish(&w, "ccc", "2.1.0", needing("bbb", "^2"));
+    publish(&w, "aaa", "1.3.0", needing("bbb", "^1"));
+    let answer = result(&w.expect(&["--json", "update", "aaa", "ccc"], 5));
+    assert_eq!(answer["data"]["updated"], json!(["aaa"]));
+    assert_eq!(versions(&w), ["aaa 1.3.0", "bbb 1.0.0", "ccc 1.0.0"]);
+}
+
+#[test]
+fn one_plan_uses_one_catalog() {
+    let w = World::new("changes-one-catalog");
+    for id in ["aaa", "bbb", "ccc", "ddd"] {
+        publish(&w, id, "1.0.0", json!({}));
+        w.expect(&["install", id, "--refresh"], 0);
+    }
+    publish(&w, "bbb", "2.0.0", json!({}));
+    w.expect(&["search", "--refresh"], 0);
+    // Cached: bbb 2. On the server by now: bbb 3.
+    publish(&w, "bbb", "3.0.0", json!({}));
+    publish(&w, "aaa", "2.0.0", needing("bbb", ">=2"));
+    publish(&w, "ccc", "2.0.0", needing("bbb", ">=3"));
+    publish(&w, "ddd", "2.0.0", json!({}));
+    w.expect(&["update", "aaa", "ccc", "ddd"], 0);
+    assert_eq!(
+        versions(&w),
+        ["aaa 2.0.0", "bbb 3.0.0", "ccc 2.0.0", "ddd 2.0.0"]
+    );
+}
+
+#[test]
+fn what_is_there_already_needs_no_consent() {
+    let w = World::new("changes-already");
+    publish(&w, "patchy", "1.0.0", patching(&[EXTRA]));
+    let package = w.root.join("store/patchy-1.0.0.iimod");
+    let package = package.to_str().unwrap();
+    w.expect(&["install", package, "--allow-patches"], 0);
+    let out = w.expect(&["install", package], 0);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("already installed"));
+    w.expect(&["install", package, "--reinstall"], 9);
+    w.expect(&["uninstall", "patchy"], 0);
+    w.expect(&["restore", "patchy", "patchy"], 0);
+}
+
 #[test]
 fn what_was_released_together_is_found_together() {
     let w = World::new("changes-stale-catalog");
@@ -809,6 +884,7 @@ fn a_module_that_does_not_fit_any_more_is_named_and_not_asked_about_again() {
     let health = result(&w.expect(&["--json", "verify"], 7))["data"].clone();
     assert_eq!(health["needsReapply"], true);
     assert_eq!(health["returning"], true);
+    assert_eq!(guard(), "", "nothing is gone");
     w.expect(&["reapply"], 0);
     w.expect(&["verify"], 0);
     assert_eq!(state_of(&w, "above").as_deref(), Some("1.0.0 disabled"));
