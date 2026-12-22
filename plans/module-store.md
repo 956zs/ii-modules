@@ -4,9 +4,6 @@
 
 Merged as #49 and released as `iimod` 1.6.0 (host generation 7) on 2026-12-22.
 
-Order matters: the merged guides name `iimod install <id>`, so release the CLI right after the merge
-(`tools/release/publish.sh cli --push`).
-
 ## Decisions (owner, 2026-12-22)
 
 - Stay low-profile: no public promotion, no posts on upstream issues, no open submissions for now.
