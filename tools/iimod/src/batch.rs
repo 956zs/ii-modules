@@ -237,40 +237,71 @@ fn settle(
     host: &HostBundle,
     on_failure: OnFailure,
 ) -> Result<(Choice, Failures)> {
-    let mut failed: Failures = Vec::new();
     let mut chosen = needed(all, (0..all.len()).collect());
     let mut news = loop {
         match rehearse(all, &chosen, before, host) {
             Ok(news) => break news,
             Err((_, error)) if on_failure == OnFailure::Stop => return Err(error),
-            Err((index, error)) => {
-                failed.push((index, error));
+            Err((index, _)) => {
                 chosen.retain(|other| *other != index);
                 chosen = needed(all, chosen);
             }
         }
     };
-    // What one of them stumbled over may be out itself by now.
-    while let Some((bigger, now)) = failed.iter().find_map(|(index, _)| {
-        let along = (0..all.len()).filter(|i| !all[*i].needed_by.is_empty());
-        let mut wider: Choice = chosen
-            .iter()
-            .copied()
-            .chain(along)
-            .chain([*index])
-            .collect();
-        wider.sort_unstable();
-        wider.dedup();
-        let wider = needed(all, wider);
-        let news = wider
-            .contains(index)
-            .then(|| rehearse(all, &wider, before, host).ok())??;
-        Some((wider, news))
-    }) {
-        failed.retain(|(index, _)| !bigger.contains(index));
-        (chosen, news) = (bigger, now);
+    // What one of them stumbled over may be out itself by now. The reasons
+    // are those of the last round, so they are true of what goes in.
+    'again: loop {
+        let mut failed = Failures::new();
+        for index in 0..all.len() {
+            if !all[index].needed_by.is_empty() || chosen.contains(&index) {
+                continue;
+            }
+            match widen(all, &chosen, index, before, host) {
+                Ok(bigger) => {
+                    (chosen, news) = bigger;
+                    continue 'again;
+                }
+                Err(reasons) => {
+                    for (index, error) in reasons {
+                        if !failed.iter().any(|(known, _)| *known == index) {
+                            failed.push((index, error));
+                        }
+                    }
+                }
+            }
+        }
+        return Ok((news, failed));
     }
-    Ok((news, failed))
+}
+
+/// Adds a package and what comes along for it to the choice. Gives that
+/// choice and those of it that are not installed already, or what does not
+/// fit: the package, and before it what it would have brought.
+fn widen(
+    all: &[Package],
+    chosen: &Choice,
+    index: usize,
+    before: &Registry,
+    host: &HostBundle,
+) -> std::result::Result<(Choice, Choice), Failures> {
+    let mut failed = Failures::new();
+    let mut wider: Choice = (0..all.len())
+        .filter(|i| *i == index || chosen.contains(i) || !all[*i].needed_by.is_empty())
+        .collect();
+    loop {
+        wider = needed(all, wider);
+        match rehearse(all, &wider, before, host) {
+            Ok(news) => return Ok((wider, news)),
+            Err((other, error)) if other != index && !chosen.contains(&other) => {
+                failed.push((other, error));
+                wider.retain(|i| *i != other);
+            }
+            Err((_, error)) => {
+                failed.push((index, error));
+                return Err(failed);
+            }
+        }
+    }
 }
 
 /// Without those that only come along for a module that is not in the choice.

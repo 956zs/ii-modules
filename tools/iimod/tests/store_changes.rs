@@ -604,6 +604,120 @@ fn an_update_that_cannot_go_in_does_not_stand_in_the_way() {
     assert_eq!(versions(&w), ["aaa 1.3.0", "bbb 1.0.0", "ccc 1.0.0"]);
 }
 
+fn needing_all(needs: &[(&str, &str)]) -> Value {
+    let modules: Vec<Value> = needs
+        .iter()
+        .map(|(id, version_req)| json!({ "id": id, "versionReq": version_req }))
+        .collect();
+    json!({ "requires": { "modules": modules, "system": [] } })
+}
+
+#[test]
+fn nothing_comes_along_for_an_update_that_does_without_it() {
+    let w = World::new("changes-does-without");
+    for id in ["xxx", "yyy", "ccc", "aaa"] {
+        publish(&w, id, "1.0.0", json!({}));
+        w.expect(&["install", id, "--refresh"], 0);
+    }
+    publish(&w, "mmm", "1.0.0", needing("xxx", "^1"));
+    w.expect(&["install", "mmm", "--refresh"], 0);
+    publish(&w, "xxx", "2.0.0", patching(&[EXTRA]));
+    publish(&w, "yyy", "2.0.0", json!({}));
+    publish(&w, "ccc", "2.0.0", unfit(needing("xxx", "^2")));
+    publish(&w, "aaa", "1.1.0", needing("xxx", "*"));
+    // No question about the file xxx changes: xxx stays as it is.
+    let answer = result(&w.expect(&["--json", "update", "aaa", "ccc"], 4));
+    assert_eq!(answer["data"]["updated"], json!(["aaa"]));
+
+    // xxx 2 would break mmm. That is no reason to leave out aaa.
+    publish(
+        &w,
+        "ccc",
+        "2.1.0",
+        needing_all(&[("xxx", "^2"), ("yyy", "^2")]),
+    );
+    publish(
+        &w,
+        "aaa",
+        "1.2.0",
+        needing_all(&[("xxx", "*"), ("yyy", "^1")]),
+    );
+    let answer = result(&w.expect(&["--json", "update", "aaa", "ccc"], 5));
+    assert_eq!(answer["data"]["updated"], json!(["aaa"]));
+    let there = [
+        "aaa 1.2.0",
+        "ccc 1.0.0",
+        "mmm 1.0.0",
+        "xxx 1.0.0",
+        "yyy 1.0.0",
+    ];
+    assert_eq!(versions(&w), there);
+}
+
+#[test]
+fn the_reason_is_true_of_what_went_in() {
+    let w = World::new("changes-reason");
+    let failed = |answer: &Value| -> Vec<(String, String, String)> {
+        let text = |value: &Value| value.as_str().unwrap().to_string();
+        let failed = answer["data"]["failed"].as_array().unwrap();
+        failed
+            .iter()
+            .map(|f| (text(&f["id"]), text(&f["kind"]), text(&f["message"])))
+            .collect()
+    };
+    for id in ["mod0", "mod2"] {
+        publish(&w, id, "1.0.0", json!({}));
+        w.expect(&["install", id, "--refresh"], 0);
+    }
+    publish(
+        &w,
+        "mod3",
+        "1.0.0",
+        needing_all(&[("mod0", "^1"), ("mod2", "^1")]),
+    );
+    w.expect(&["install", "mod3", "--refresh"], 0);
+    publish(&w, "mod0", "2.0.0", json!({}));
+    publish(&w, "mod2", "2.0.0", needing("mod0", ">=1.1"));
+    publish(
+        &w,
+        "mod3",
+        "1.1.0",
+        needing_all(&[("mod0", "^2"), ("mod2", "^1")]),
+    );
+    let answer = result(&w.expect(&["--json", "update", "mod2", "mod3"], 5));
+    assert_eq!(versions(&w), ["mod0 2.0.0", "mod2 1.0.0", "mod3 1.1.0"]);
+    let reasons = failed(&answer);
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(reasons[0].0, "mod2");
+    assert!(
+        reasons[0].2.contains("mod2") && reasons[0].2.contains("^1"),
+        "{reasons:?}"
+    );
+
+    // aaa stumbles over the yyy that came along for ccc, which is out too.
+    for id in ["yyy", "ccc", "aaa"] {
+        publish(&w, id, "1.0.0", json!({}));
+        w.expect(&["install", id, "--refresh"], 0);
+    }
+    publish(&w, "yyy", "2.0.0", json!({}));
+    publish(&w, "ccc", "2.0.0", unfit(needing("yyy", "^2")));
+    publish(&w, "aaa", "1.1.0", unfit(needing("yyy", "^1")));
+    let answer = result(&w.expect(&["--json", "update", "aaa", "ccc"], 4));
+    let mut kinds: Vec<_> = failed(&answer).into_iter().map(|f| (f.0, f.1)).collect();
+    kinds.sort();
+    let incompatible = |id: &str| (id.to_string(), "incompatible".to_string());
+    assert_eq!(kinds, [incompatible("aaa"), incompatible("ccc")]);
+
+    // What comes along does not fit: both are named, each with its own reason.
+    publish(&w, "yyy", "2.1.0", unfit(json!({})));
+    publish(&w, "ccc", "2.1.0", needing("yyy", "^2"));
+    w.expect(&["search", "--refresh"], 0);
+    let answer = result(&w.expect(&["--json", "update", "ccc"], 4));
+    let kinds: Vec<_> = failed(&answer).into_iter().map(|f| (f.0, f.1)).collect();
+    let dependency = ("ccc".to_string(), "dependency".to_string());
+    assert_eq!(kinds, [incompatible("yyy"), dependency]);
+}
+
 #[test]
 fn one_plan_uses_one_catalog() {
     let w = World::new("changes-one-catalog");

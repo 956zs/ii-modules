@@ -476,6 +476,15 @@ impl<'a> Along<'a> {
 
     fn cover(&mut self, who: &str, needs: &[ModuleReq], catalog: &mut LazyCatalog) -> Result<()> {
         for need in needs {
+            // It has an update of its own, or the installed one would do.
+            // Which of them go in is not known yet; the batch sees what fits
+            // together.
+            let installed = self.reg.version(&need.id);
+            if self.updating.contains(&need.id.as_str())
+                || installed.is_some_and(|now| batch::meets(need, &now))
+            {
+                continue;
+            }
             let there = self.versions.get(&need.id);
             if there.is_some_and(|version| batch::meets(need, version)) {
                 if let Some(extra) = self.extras.iter_mut().find(|e| e.entry.id == need.id) {
@@ -493,15 +502,6 @@ impl<'a> Along<'a> {
                     ),
                 )
             };
-            // It has an update of its own, or the installed one would do.
-            // Which of them go in is not known yet; the batch sees what fits
-            // together.
-            let installed = self.reg.version(&need.id);
-            if self.updating.contains(&need.id.as_str())
-                || installed.is_some_and(|now| batch::meets(need, &now))
-            {
-                continue;
-            }
             let catalog_now = catalog.get()?;
             let index_url = catalog_now.index_url.clone();
             let elsewhere = catalog_now.is_from_elsewhere(self.reg, &need.id);
