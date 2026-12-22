@@ -16,7 +16,8 @@ use crate::patch::{self, PatchInstance};
 use crate::paths;
 use crate::registry::{self, Lock};
 
-pub const HOST_GENERATION: u32 = 5;
+/// 5 and 6 were a page that was never released, but machines have them.
+pub const HOST_GENERATION: u32 = 7;
 
 /// The settings page is made of these, in `mod/iimp/store/`. A folder of its
 /// own keeps them out of the running shell: only the settings window loads it.
@@ -97,7 +98,7 @@ struct BundleManifest {
     // which carry no slot and must still load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bar_slot_sha256: Option<String>,
-    // Generation 5+: further files of the host folder, by path in it.
+    // Generation 7+: further files of the host folder, by path in it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     assets: BTreeMap<String, String>,
     patches_sha256: String,
@@ -110,7 +111,7 @@ pub struct HostBundle {
     pub modules_config_qml: Vec<u8>,
     /// Empty for pre-generation-4 bundles.
     pub bar_slot_qml: Vec<u8>,
-    /// Path in the host folder → content. Empty before generation 5.
+    /// Path in the host folder → content. Empty before generation 7.
     pub assets: BTreeMap<String, Vec<u8>>,
     pub patches: Vec<StoredHostPatch>,
 }

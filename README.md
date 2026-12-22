@@ -164,7 +164,7 @@ subagent。該 subagent 只可修改目標模塊的 `translations/*.json` 與
 | **探針（probe）** | ii 沒有版本號——相容性用「檔案存在／包含字面字串」直接驗證 API 表面 |
 | **圍欄重組引擎** | 所有補丁包在 `// >>> iimp id/n >>>` 圍欄內；每次變更從乾淨基底重算全部，安裝順序不影響結果 |
 | **母本庫（store）** | 完整模塊狀態存在 `~/.local/share/iimp/`（rsync 清除區之外）；`reapply` 隨時可整批重建 |
-| **Host generation** | 頁面、插槽與 host 圍欄存成不可變的 generation bundle（`~/.local/share/iimp/host/`），只升不降；1.1.x 被永久 legacy lock fence 阻擋，1.2.0–1.5.1 遇到第 5 代會拒絕寫入 |
+| **Host generation** | 頁面、插槽與 host 圍欄存成不可變的 generation bundle（`~/.local/share/iimp/host/`），只升不降；1.1.x 被永久 legacy lock fence 阻擋，1.2.0–1.5.1 遇到第 7 代會拒絕寫入 |
 | **Catalog** | `https://ii.n1cat.xyz/catalog.json`：網站與設定頁共用的模塊清單，附圖片與每個套件的 sha256；快取 6 小時，沒網路也能看 |
 | **capabilities** | 模塊必須誠實宣告 exec/network/filesystem-write/dbus；靜態 lint 交叉查核，不符拒裝 |
 
