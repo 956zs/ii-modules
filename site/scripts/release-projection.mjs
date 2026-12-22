@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { projectCatalog, readPackageManifest } from './store-catalog.mjs'
 
 const MODULE_TAG = /^module\/([a-z][a-z0-9_]{1,30})\/v(.+)$/
 const CLI_TAG = /^iimod\/v(.+)$/
@@ -177,7 +178,13 @@ async function replaceFile(output, contents, mode) {
   }
 }
 
-export async function projectReleases({ releases, indexOutput, cliOutput, download = defaultDownload }) {
+export async function projectReleases({
+  releases,
+  indexOutput,
+  cliOutput,
+  catalogOutput,
+  download = defaultDownload,
+}) {
   if (typeof indexOutput !== 'string' || !indexOutput) throw new Error('indexOutput is required')
   if (typeof cliOutput !== 'string' || !cliOutput) throw new Error('cliOutput is required')
   const selected = selectReleases(releases)
@@ -208,6 +215,8 @@ export async function projectReleases({ releases, indexOutput, cliOutput, downlo
     downloaded.set(candidate.product, {
       bytes: candidate.id === null ? bytes : null,
       digest,
+      size: bytes.length,
+      manifest: catalogOutput && candidate.id !== null ? readPackageManifest(bytes, candidate.id) : null,
     })
   }
 
@@ -222,8 +231,25 @@ export async function projectReleases({ releases, indexOutput, cliOutput, downlo
     ]),
   )
   const index = { indexVersion: 1, modules }
+  // Built before anything is written, so a bad package leaves every output as it was.
+  const catalog = catalogOutput
+    ? await projectCatalog(
+        moduleCandidates.map((candidate) => {
+          const { digest, size, manifest } = downloaded.get(candidate.product)
+          return {
+            id: candidate.id,
+            version: candidate.version,
+            url: candidate.url,
+            sha256: digest,
+            size,
+            manifest,
+          }
+        }),
+      )
+    : null
 
   await replaceFile(indexOutput, `${JSON.stringify(index, null, 2)}\n`)
+  if (catalog) await replaceFile(catalogOutput, `${JSON.stringify(catalog, null, 2)}\n`)
   if (cli) {
     const cliDownload = downloaded.get('iimod')
     await replaceFile(cliOutput, cliDownload.bytes, 0o755)
@@ -244,11 +270,11 @@ function parseArguments(argv) {
     if (values.has(flag)) throw new Error(`duplicate argument: ${flag}`)
     values.set(flag, value)
   }
-  const allowed = new Set(['--releases', '--index-output', '--cli-output'])
+  const required = new Set(['--releases', '--index-output', '--cli-output'])
   for (const flag of values.keys()) {
-    if (!allowed.has(flag)) throw new Error(`unknown argument: ${flag}`)
+    if (!required.has(flag) && flag !== '--catalog-output') throw new Error(`unknown argument: ${flag}`)
   }
-  for (const flag of allowed) {
+  for (const flag of required) {
     if (!values.has(flag)) throw new Error(`missing required argument: ${flag}`)
   }
   return values
@@ -273,6 +299,7 @@ async function main() {
     releases: pages.flat(),
     indexOutput: args.get('--index-output'),
     cliOutput: args.get('--cli-output'),
+    catalogOutput: args.get('--catalog-output'),
   })
 }
 

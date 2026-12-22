@@ -74,8 +74,10 @@ jobs:
           npm --prefix site run releases:project -- \
             --releases "$RELEASE_PAGES" \
             --index-output dist/index.json \
+            --catalog-output dist/catalog.json \
             --cli-output dist/downloads/iimod/linux-x86_64
           test -s site/dist/index.json
+          test -s site/dist/catalog.json
           test -s site/dist/downloads/iimod/linux-x86_64
           test -s site/dist/downloads/iimod/linux-x86_64.sha256
 
