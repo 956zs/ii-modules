@@ -11,7 +11,7 @@
     "zh_TW": "實驗性的 Tier B bar 時鐘客製化；若 stock 中央版面改動或有更安全的替代方案，可能棄用。",
     "zh_CN": "实验性的 Tier B bar 时钟自定义；若 stock 中央布局改动或有更安全的替代方案，可能弃用。"
   },
-  "version": "3.0.1",
+  "version": "3.1.0",
   "authors": ["nlcat"],
   "license": "MIT",
   "slots": ["window"],
@@ -56,6 +56,26 @@
         "path": "modules/ii/bar/ClockWidgetPopup.qml",
         "pattern": "            Layout.fillWidth: true",
         "reason": "toggles the To Do section"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledSwitch.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledSlider.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledTextInput.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/RippleButton.qml",
+        "reason": "settings page"
       }
     ],
     "testedOn": {

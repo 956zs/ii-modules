@@ -62,7 +62,7 @@ test('manifest upgrades the existing id into a configurable Tier B clock', async
   const manifest = JSON.parse(await read('module.json'))
 
   assert.equal(manifest.id, 'clock_popup_slim')
-  assert.equal(manifest.version, '3.0.1')
+  assert.equal(manifest.version, '3.1.0')
   assert.equal(manifest.name.en_US, 'Bar Clock Customizer (Experimental)')
   assert.match(manifest.name.zh_TW, /實驗性/)
   assert.match(manifest.name.zh_CN, /实验性/)
@@ -126,11 +126,10 @@ test('runtime and settings use one module-owned configuration contract', async (
   assert.match(bar, /anchors\.centerIn: parent/)
   assert.match(bar, /precision: ClockFormat\.needsSecondPrecision/)
   assert.match(bar, /Qt\.locale\(\)\.toString\(clock\.date, root\.timeFormat\)/)
-  assert.match(settings, /ConfigSwitch\s*{[\s\S]*Show date on the bar/)
-  assert.match(settings, /Horizontal padding \(px\)/)
+  for (const key of [...config.matchAll(/^ {8}property (?:bool|int|string) (\w+):/gm)].map(match => match[1]))
+    assert.match(settings, new RegExp(`onEdited: value => cfg\\.options\\.${key} = value|onToggled: value => cfg\\.options\\.${key} = value`), key)
   assert.doesNotMatch(settings, /centerSideWidth|Center side width/)
   assert.doesNotMatch(bar, /centerSideWidth/)
-  assert.match(settings, /Slim hover popup/)
 })
 
 test('every settings translation key ships in both Chinese locales', async () => {
