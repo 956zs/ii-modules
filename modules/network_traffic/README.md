@@ -104,8 +104,8 @@ iimod install modules/network_traffic/
 | `pingHost` | `auto` | Ping 主機名稱或 IP；`auto` 使用主機 DNS |
 | `breatheThresholdKB` | `1024` | 箭頭呼吸門檻，單位為 KiB/s |
 
-**Settings > Modules > Network Traffic** 提供更新間隔、版面、圖示、per-app
-監控、ping 目標與呼吸門檻控件。`statsPeriod` 由 bar 左鍵切換；`excludeRegex`
+**Settings > Modules > Network Traffic** 可調整版面、箭頭、per-app 監控、ping
+目標與更新間隔。`statsPeriod` 由 bar 左鍵切換；`excludeRegex`
 目前只能在設定檔調整。
 
 > [!NOTE]
