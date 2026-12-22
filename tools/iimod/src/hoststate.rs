@@ -20,7 +20,37 @@ pub const HOST_GENERATION: u32 = 5;
 
 /// The settings page is made of these, in `mod/iimp/store/`. A folder of its
 /// own keeps them out of the running shell: only the settings window loads it.
-const STORE_ASSETS: &[(&str, &str)] = &[];
+macro_rules! store_assets {
+    ($($name:literal),* $(,)?) => {
+        &[$((concat!("store/", $name), include_str!(concat!("../assets/store/", $name)))),*]
+    };
+}
+
+const STORE_ASSETS: &[(&str, &str)] = store_assets![
+    "Backdrop.qml",
+    "BarStrip.qml",
+    "BrowsePage.qml",
+    "Empty.qml",
+    "InstallButton.qml",
+    "InstalledPage.qml",
+    "InstalledPanel.qml",
+    "ModuleDetail.qml",
+    "ModuleRow.qml",
+    "ModuleSwitch.qml",
+    "Notice.qml",
+    "PillButton.qml",
+    "SearchField.qml",
+    "Segments.qml",
+    "Shot.qml",
+    "StoreCard.qml",
+    "StoreDialog.qml",
+    "StoreModel.qml",
+    "StoreToast.qml",
+    "TabPill.qml",
+    "UpdatesPage.qml",
+    "logic.js",
+    "strings.js",
+];
 
 /// The page finds its parts through this module; see `store::qmldir_content`
 /// for why files loaded by path cannot rely on their own folder.

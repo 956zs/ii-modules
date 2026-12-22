@@ -109,7 +109,11 @@ pub fn embedded_host_patches() -> Vec<(&'static str, PatchInstance)> {
                 4,
                 PatchOp::InsertBefore,
                 "    ]",
-                "        ,{ name: Translation.tr(\"Modules\"), icon: \"extension\", component: \"mod/iimp/ModulesConfig.qml\" }\n",
+                // The shell's translations do not know this page.
+                concat!(
+                    "        ,{ name: ({ zh_TW: \"模塊\", zh_CN: \"模块\" })[Translation.languageCode] ?? Translation.tr(\"Modules\"),\n",
+                    "            icon: \"extension\", component: \"mod/iimp/ModulesConfig.qml\" }\n",
+                ),
             ),
         ),
         // P5: bar slot host in the VERTICAL bar (left/right placement) —
