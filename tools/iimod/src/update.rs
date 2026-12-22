@@ -174,7 +174,9 @@ pub fn cmd_update(
 
     let scratch = Scratch::new("update")?;
     let tmp = scratch.path();
-    let mut indexes: BTreeMap<String, Index> = BTreeMap::new();
+    // One dead server or broken package must not hold up the other modules.
+    let mut failed: Vec<(String, anyhow::Error)> = Vec::new();
+    let mut indexes: BTreeMap<String, Option<Index>> = BTreeMap::new();
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut skipped_no_origin = 0u32;
 
@@ -184,9 +186,14 @@ pub fn cmd_update(
             continue;
         };
         if !indexes.contains_key(origin) {
-            indexes.insert(origin.clone(), fetch_index(origin, tmp)?);
+            let index = fetch_index(origin, tmp)
+                .map_err(|error| failed.push((m.manifest.id.clone(), error)))
+                .ok();
+            indexes.insert(origin.clone(), index);
         }
-        let index = &indexes[origin];
+        let Some(index) = &indexes[origin] else {
+            continue;
+        };
         let Some(entry) = index.modules.get(&m.manifest.id) else {
             eprintln!("• {}: not listed by its origin, skipping", m.manifest.id);
             continue;
@@ -210,26 +217,6 @@ pub fn cmd_update(
         }
     }
 
-    events::set_data(json!({
-        "updates": candidates.iter().map(|c| json!({
-            "id": c.id,
-            "installed": c.installed.to_string(),
-            "available": c.available.to_string(),
-            "tierB": c.tier_b,
-        })).collect::<Vec<_>>(),
-    }));
-    if candidates.is_empty() {
-        println!(
-            "✓ everything up to date{}",
-            if skipped_no_origin > 0 {
-                format!(" ({skipped_no_origin} module(s) without origin not checked)")
-            } else {
-                String::new()
-            }
-        );
-        return Ok(());
-    }
-
     for c in &candidates {
         println!(
             "{} {} → {}{}",
@@ -239,34 +226,86 @@ pub fn cmd_update(
             if c.tier_b { "  [Tier B]" } else { "" }
         );
     }
-    if dry_run {
-        return Ok(());
-    }
-    if let Some(blocked) = candidates.iter().find(|c| c.tier_b && !allow_patches) {
-        return Err(bail(
-            exit::NEEDS_ALLOW_PATCHES,
-            format!(
-                "{} is a Tier B update: its patches may have changed.\nReview the new version, then re-run with --allow-patches",
-                blocked.id
-            ),
-        ));
+    let mut updated: Vec<String> = Vec::new();
+    if !dry_run {
+        if let Some(blocked) = candidates.iter().find(|c| c.tier_b && !allow_patches) {
+            return Err(bail(
+                exit::NEEDS_ALLOW_PATCHES,
+                format!(
+                    "{} is a Tier B update: its patches may have changed.\nReview the new version, then re-run with --allow-patches",
+                    blocked.id
+                ),
+            ));
+        }
+        // Everything is on disk before the first change, so the installs follow
+        // each other closely and the shell reloads once.
+        let mut ready: Vec<(&Candidate, PathBuf)> = Vec::new();
+        for c in &candidates {
+            events::stage(&c.id, "download");
+            match fetch_package(c, tmp, max_size) {
+                Ok(file) => ready.push((c, file)),
+                Err(error) => failed.push((c.id.clone(), error)),
+            }
+        }
+        for (c, file) in &ready {
+            // No origin given: the recorded one stays.
+            let result = install::install_one(
+                file,
+                &InstallOpts {
+                    allow_patches,
+                    max_size,
+                    defer_reload: true,
+                    ..Default::default()
+                },
+            );
+            match result {
+                Ok(()) => updated.push(c.id.clone()),
+                Err(error) => failed.push((c.id.clone(), error)),
+            }
+        }
+        if !updated.is_empty() {
+            install::reload()?;
+        }
     }
 
-    for c in &candidates {
-        let pkg_path = tmp.join(format!("{}-{}.iimod", c.id, c.available));
-        events::stage(&c.id, "download");
-        curl_fetch(&c.package_url, &pkg_path, max_size)?;
-        install::require_sha256(&pkg_path, &c.sha256, &c.id)?;
-        // No origin given: the recorded one stays.
-        install::install_one(
-            &pkg_path,
-            &InstallOpts {
-                allow_patches,
-                max_size,
-                ..Default::default()
-            },
-        )?;
+    events::set_data(json!({
+        "updates": candidates.iter().map(|c| json!({
+            "id": c.id,
+            "installed": c.installed.to_string(),
+            "available": c.available.to_string(),
+            "tierB": c.tier_b,
+        })).collect::<Vec<_>>(),
+        "updated": updated,
+        "failed": failed.iter().map(|(id, error)| json!({
+            "id": id,
+            "kind": exit::kind_of(error),
+            "message": error.to_string(),
+        })).collect::<Vec<_>>(),
+    }));
+    if !failed.is_empty() {
+        for (id, error) in failed.iter().skip(1) {
+            eprintln!("• {id}: {error}");
+        }
+        return Err(failed.remove(0).1);
     }
-    println!("✓ updated {} module(s)", candidates.len());
+    if candidates.is_empty() {
+        println!(
+            "✓ everything up to date{}",
+            if skipped_no_origin > 0 {
+                format!(" ({skipped_no_origin} module(s) without origin not checked)")
+            } else {
+                String::new()
+            }
+        );
+    } else if !dry_run {
+        println!("✓ updated {} module(s)", updated.len());
+    }
     Ok(())
+}
+
+fn fetch_package(candidate: &Candidate, tmp: &Path, max_size: u64) -> Result<PathBuf> {
+    let file = tmp.join(format!("{}-{}.iimod", candidate.id, candidate.available));
+    curl_fetch(&candidate.package_url, &file, max_size)?;
+    install::require_sha256(&file, &candidate.sha256, &candidate.id)?;
+    Ok(file)
 }

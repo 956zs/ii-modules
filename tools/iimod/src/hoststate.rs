@@ -26,11 +26,13 @@ const STORE_ASSETS: &[(&str, &str)] = &[];
 /// for why files loaded by path cannot rely on their own folder.
 fn store_qmldir() -> String {
     let mut out = String::from("module qs.mod.iimp.store\n");
-    for (name, _) in STORE_ASSETS {
-        let file = name.rsplit('/').next().expect("asset name");
-        match file.rsplit_once('.') {
-            Some((stem, "qml")) => out.push_str(&format!("{stem} 1.0 {file}\n")),
-            _ => unreachable!("store assets are QML files"),
+    for (path, _) in STORE_ASSETS {
+        // Scripts are imported by the file that uses them.
+        if let Some(name) = path
+            .strip_prefix("store/")
+            .and_then(|f| f.strip_suffix(".qml"))
+        {
+            out.push_str(&format!("{name} 1.0 {name}.qml\n"));
         }
     }
     out

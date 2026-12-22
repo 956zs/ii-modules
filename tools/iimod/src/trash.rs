@@ -143,12 +143,13 @@ pub fn cmd_restore(wanted: &[String]) -> Result<()> {
                 max_size: pkg::DEFAULT_MAX_UNPACKED,
                 origin: record.origin,
                 restoring: true,
+                defer_reload: true,
                 ..Default::default()
             },
         )?;
         discard(&id);
     }
-    Ok(())
+    install::reload()
 }
 
 #[cfg(test)]

@@ -49,6 +49,9 @@ pub struct InstallOpts {
     /// Putting back a removed module: its folder is iimod's own copy, not
     /// someone's work in progress.
     pub restoring: bool,
+    /// More installs follow: whoever asks for this calls `reload` at the end,
+    /// so the shell starts over once and not once per module.
+    pub defer_reload: bool,
 }
 
 struct InstallCandidate {
@@ -113,6 +116,11 @@ pub(crate) fn require_sha256(file: &Path, expected: &str, label: &str) -> Result
     ))
 }
 
+/// The reload that `defer_reload` put off.
+pub(crate) fn reload() -> Result<()> {
+    reload_and_reconcile(&registry::load()?)
+}
+
 fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
     let catalog = catalog::load(opts.refresh)?;
     let registry = registry::load()?;
@@ -167,24 +175,33 @@ fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
         ));
     }
 
-    for entry in plan {
+    // All downloads first: a bad connection must not leave half of it behind.
+    let scratch = Scratch::new("fetch")?;
+    let mut files = Vec::new();
+    for entry in &plan {
         events::stage(&entry.id, "download");
         println!("{} {}", entry.id, entry.version);
-        install_url(
-            &entry.url,
+        let file = scratch.path().join(format!("{}.iimod", entry.id));
+        crate::update::curl_fetch(&entry.url, &file, opts.max_size)?;
+        require_sha256(&file, &entry.sha256, &entry.id)?;
+        files.push(file);
+    }
+    for (entry, file) in plan.iter().zip(&files) {
+        install_one(
+            file,
             &InstallOpts {
                 origin: opts
                     .origin
                     .clone()
                     .or_else(|| Some(catalog.index_url.clone())),
-                sha256: Some(entry.sha256.clone()),
                 no_enable: opts.no_enable && entry.id == id,
                 reinstall: opts.reinstall && entry.id == id,
+                defer_reload: true,
                 ..opts.clone()
             },
         )?;
     }
-    Ok(())
+    reload()
 }
 
 /// Download a package, and default the update origin to the sibling
@@ -228,7 +245,7 @@ pub(crate) fn install_one(source: &Path, opts: &InstallOpts) -> Result<()> {
     let backups = begin_install_journal(&prepared)?;
     let result = apply_install_mutation(&mut prepared, mutation.host())
         .and_then(|_| mutation.activate_after_host_write())
-        .and_then(|_| commit_install(&prepared));
+        .and_then(|_| commit_install(&prepared, opts.defer_reload));
     if let Err(e) = result {
         eprintln!("install failed — rolling back: {e}");
         rollback_install(&prepared, &backups);
@@ -560,11 +577,13 @@ fn rollback_install(prepared: &PreparedInstall, backups: &BackupSet) {
     let _ = std::fs::remove_file(paths::journal_path());
 }
 
-fn commit_install(prepared: &PreparedInstall) -> Result<()> {
+fn commit_install(prepared: &PreparedInstall, defer_reload: bool) -> Result<()> {
     registry::save(&prepared.next)?;
     project_new_state(&prepared.next)?;
     store::prune_backups(BACKUPS_TO_KEEP)?;
-    reload_and_reconcile(&prepared.next)?;
+    if !defer_reload {
+        reload_and_reconcile(&prepared.next)?;
+    }
     print_install_result(prepared);
     Ok(())
 }

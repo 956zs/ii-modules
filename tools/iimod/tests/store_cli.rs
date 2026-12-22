@@ -139,8 +139,8 @@ fn installs_by_id_with_what_it_needs_and_updates_later() {
         stages,
         [
             "base download",
-            "base install",
             "top download",
+            "base install",
             "top install"
         ]
     );
@@ -153,6 +153,25 @@ fn installs_by_id_with_what_it_needs_and_updates_later() {
     publish(&w, "top", "1.1.0", needs);
     w.expect(&["update", "top"], 0);
     assert_eq!(state_of(&w, "top").as_deref(), Some("1.1.0 enabled"));
+}
+
+#[test]
+fn one_broken_package_does_not_hold_up_the_others() {
+    let w = World::new("store-update-all");
+    for id in ["alpha", "beta", "gamma"] {
+        publish(&w, id, "1.0.0", json!({}));
+        w.expect(&["install", id, "--refresh"], 0);
+        publish(&w, id, "1.1.0", json!({}));
+    }
+    std::fs::write(w.root.join("store/alpha-1.1.0.iimod"), "broken").unwrap();
+    let out = w.expect(&["--json", "update"], 6);
+    let answer = result(&out);
+    assert_eq!(answer["kind"], "integrity");
+    assert_eq!(answer["data"]["updated"], json!(["beta", "gamma"]));
+    assert_eq!(answer["data"]["failed"][0]["id"], "alpha");
+    assert_eq!(state_of(&w, "alpha").as_deref(), Some("1.0.0 enabled"));
+    assert_eq!(state_of(&w, "beta").as_deref(), Some("1.1.0 enabled"));
+    assert_eq!(state_of(&w, "gamma").as_deref(), Some("1.1.0 enabled"));
 }
 
 #[test]
