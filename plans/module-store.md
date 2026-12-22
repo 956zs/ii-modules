@@ -55,6 +55,7 @@ picture list come from `site/src/content/store.json`, which the website uses too
 | `iimod search [query]` | Lists the catalog with what is installed and what has an update |
 | `iimod install <id>` | Installs the released package from the catalog, required modules first |
 | `iimod install … --sha256 <hash>` | Refuses any other package: what was shown is what gets installed |
+| `iimod install\|update … --allow-patches-to <files>` | Refuses to change any other stock file and lists it: what was agreed to is what gets changed |
 | `iimod restore <id>` | Brings back a removed module in the version it had, without a network |
 | `iimod guard on\|off\|status` | User path unit that offers a reapply after a dots-hyprland update |
 | `--wait` | Waits for another `iimod` instead of failing |
@@ -71,7 +72,8 @@ picture list come from `site/src/content/store.json`, which the website uses too
 - Installed: the user's bar with every module in its real order and page, drag to reorder; the list
   with switches; the selected module's placement and settings.
 - Updates: one by one or all. The guard switch sits here.
-- Removing and installing can be undone from the toast.
+- Removing and installing can be undone from the toast. Undoing an install removes the modules it
+  added, not one that was there before.
 - A repair banner when `iimod verify` finds a problem.
 - Every operation runs outside the settings window, so closing it does not stop an install. They
   queue on the mutation lock.

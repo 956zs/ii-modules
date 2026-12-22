@@ -22,7 +22,8 @@ Operate modules only through `iimod`. Exit codes are the contract.
    Never execute third-party module Lua to make installation succeed.
 5. Tier B modules require explicit user consent before `--allow-patches`.
    Before asking, read every patch file/op/anchor/content and review declared
-   capabilities against code.
+   capabilities against code. Then pass `--allow-patches-to <file,…>` with the
+   files the user agreed to; `iimod` 1.6.0+ refuses any other.
 6. Probe failure is final incompatibility. There is no force install path.
 7. After any dots-hyprland update or wipe warning, run `iimod reapply`.
 8. Module updates go through `iimod update` (origin index, sha256-verified).
@@ -74,10 +75,10 @@ Operate modules only through `iimod`. Exit codes are the contract.
   visual/log confirmation -> `verify`.
 - Install/upgrade a file or directory: `validate` -> `check` -> Tier B consent if needed ->
   `install` -> visual/log confirmation -> `verify`.
-- Remove: `iimod uninstall <id>`; use `--cascade` only after user agrees to
-  remove dependents. Then run `iimod verify`: `iimod` up to 1.5.0 left Tier B
-  blocks in stock files; 1.5.1+ reports them as `leftover-patch` and
-  `iimod repair` removes them.
+- Remove: `iimod uninstall <id>`; name the dependents too, or use
+  `--cascade`, only after the user agrees to remove them. Then run
+  `iimod verify`: `iimod` up to 1.5.0 left Tier B blocks in stock files; 1.5.1+
+  reports them as `leftover-patch` and `iimod repair` removes them.
 - Undo a removal: `iimod restore <id>` (the last 10 removed modules).
 - Post-update: `iimod reapply`; report any module marked incompatible.
   `iimod guard on` offers this by itself after a dots-hyprland update; turn it
