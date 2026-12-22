@@ -289,6 +289,9 @@ An IIMP tool may write ONLY to:
 3. `~/.config/illogical-impulse/modules/` (`index.json` projection, per-module configs)
 4. `~/.config/illogical-impulse/translations/<locale>.json` (key merge, §8.3)
 5. `~/.local/share/iimp/**` (state root)
+6. `~/.cache/iimp/**` (downloaded catalog and pictures; may be deleted at any time)
+7. `~/.config/systemd/user/iimod-guard.{path,service}`, only while the user has
+   turned `iimod guard` on
 
 Everything else is out of bounds. Package extraction rejects: `..` components,
 absolute paths, symlinks/hardlinks, special files, non-UTF-8 names, setuid bits,
@@ -301,10 +304,13 @@ and > 20 MiB unpacked (overridable with `--max-size`).
   registry.json       # AUTHORITATIVE: schemaVersion, hostVersion, modules[]
                       #   {id, version, state, slots, files{path:sha256},
                       #    patchRecords, translationKeys{locale:[keys]}}
-  lock                # single-writer lock (O_EXCL, pid, stale detection)
+  lock                # permanent fence that stops iimod before 1.2.0
+  mutation.lock.v2    # single-writer lock; `--wait` queues on it
+  host/               # current.json + immutable generations/<n>/ of the host's own files
   journal.json        # in-flight transaction journal
   store/<id>/<ver>/   # pristine module payloads (reapply source)
   pristine/<relpath>  # first-touch snapshots of patched stock files
+  trash/              # the last 10 removed modules, for `iimod restore`
   backups/<ts>/       # pre-mutation copies of every file a transaction touches
   tmp/                # extraction staging
 ```
@@ -386,6 +392,28 @@ same-value locale/source sharing and rejects different-value conflicts.
 Every iimod invocation checks for the wiped state and prints a prominent
 `WIPED — run: iimod reapply` banner. **After every dots-hyprland update, run
 `iimod reapply`.** It is idempotent and safe to run at any time.
+
+The reference tool can offer the reapply by itself: `iimod guard on` installs a
+systemd user path unit that watches `shell.qml` and `settings.qml`. When they
+have been quiet for ten seconds and `verify` asks for a reapply, it sends a
+notification with a button. Without that click nothing changes.
+
+### 9.1 Machine output (reference tool)
+
+With `--json` every line on stdout is one JSON object. Readers must ignore
+events and fields they do not know. The last line is always the result; without
+one, the run was cut short.
+
+| Event | Fields |
+|---|---|
+| `wait` | another `iimod` holds the lock; this one queued (`--wait`) |
+| `stage` | `id`, `stage`: `download`, `install`, `remove`, `enable`, `disable`, `reapply` |
+| `catalog` | `catalog`: the modules, each with what is installed, missing, and pictured |
+| `result` | `ok`, `code` (§13), `data`; on failure also `kind` and `message` |
+
+`kind` names the exit code: `usage`, `validation`, `incompatible`,
+`dependency`, `integrity`, `state`, `anchor`, `needs-allow-patches`,
+`protocol`, `network`, or `internal`.
 
 ## 10. Threat model (honest)
 

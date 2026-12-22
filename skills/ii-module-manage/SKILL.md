@@ -12,7 +12,9 @@ Operate modules only through `iimod`. Exit codes are the contract.
 1. Never hand-edit `~/.config/quickshell/ii/`, fenced IIMP regions, or
    `~/.local/share/iimp/` to install or repair modules.
 2. Always run `iimod validate <source>` and `iimod check <source>` before
-   `iimod install <source>`.
+   `iimod install <source>`. A catalog id (`iimod install <id>`) is a released,
+   sha256-pinned package that `install` validates and checks itself; still
+   review a Tier B module as in rule 5.
 3. Do not install anything that fails validation, lint, package integrity,
    probes, dependency checks, or anchor checks.
 4. Lua is not an install step. If a module ships Lua helpers, review them as
@@ -26,24 +28,25 @@ Operate modules only through `iimod`. Exit codes are the contract.
 8. Module updates go through `iimod update` (origin index, sha256-verified).
    A Tier B update re-requires `--allow-patches`; re-review its patches first
    as in rule 5. Never bypass update by hand-downloading into the shell tree.
-8. Diagnose shell/module issues with `iimod doctor`, `iimod verify`, and the
+9. Diagnose shell/module issues with `iimod doctor`, `iimod verify`, and the
    newest Quickshell log before changing state.
-9. On this machine, manual IPC calls use
+10. On this machine, manual IPC calls use
    `qs -c ii ipc --any-display ...`; `iimod` already handles this.
-10. Do not use `pkill`/`killall` for Quickshell reloads. Use
+11. Do not use `pkill`/`killall` for Quickshell reloads. Use
     `qs -c ii ipc --any-display call iimp reload`.
-11. During multi-agent work, assign one live mutation owner. Other agents may
+12. During multi-agent work, assign one live mutation owner. Other agents may
     validate, check, pack, and inspect logs, but must not run install, uninstall,
     enable, disable, repair, reapply, or update concurrently.
-12. `iimod` 1.2.0+ persists a monotonic host generation and permanently fences
+13. `iimod` 1.2.0+ persists a monotonic host generation and permanently fences
     legacy mutators. If an older PATH binary reports `another iimod is running
     (pid 1)`, upgrade `iimod`; never delete `~/.local/share/iimp/lock` or bypass
     it. A missing/corrupt host generation or same-generation content collision
     is a hard state error, not a reason to force an install.
-13. New mutators still use a fail-fast `mutation.lock.v2`; keep exactly one live
-    mutation owner until bounded/FIFO waiting ships. Freshness-aware older
-    binaries preserve the selected newer host bundle during module operations.
-14. Finish every management or release task with explicit workspace hygiene. Run
+14. Keep exactly one live mutation owner. `--wait` queues behind another
+    `iimod` for up to 30 minutes instead of failing at once; it does not make
+    two owners safe. `host bundle manifest corrupt` from `iimod` 1.2.0-1.5.1
+    means the host is from 1.6.0 or newer: upgrade that binary.
+15. Finish every management or release task with explicit workspace hygiene. Run
     `git status --short --branch`, classify every changed path, remove generated
     or temporary output, and commit completed repository changes to a task
     branch. If the user requested publication, push the branch and complete the
@@ -66,13 +69,19 @@ Operate modules only through `iimod`. Exit codes are the contract.
 
 ## Playbooks
 
-- Install/upgrade: `validate` -> `check` -> Tier B consent if needed ->
+- Find a module: `iimod search [query]`; `--json` for scripts.
+- Install from the catalog: `iimod install <id>` -> Tier B consent if needed ->
+  visual/log confirmation -> `verify`.
+- Install/upgrade a file or directory: `validate` -> `check` -> Tier B consent if needed ->
   `install` -> visual/log confirmation -> `verify`.
 - Remove: `iimod uninstall <id>`; use `--cascade` only after user agrees to
   remove dependents. Then run `iimod verify`: `iimod` up to 1.5.0 left Tier B
   blocks in stock files; 1.5.1+ reports them as `leftover-patch` and
   `iimod repair` removes them.
+- Undo a removal: `iimod restore <id>` (the last 10 removed modules).
 - Post-update: `iimod reapply`; report any module marked incompatible.
+  `iimod guard on` offers this by itself after a dots-hyprland update; turn it
+  on only when the user asks.
 - Enable/disable: `iimod enable <id>` / `iimod disable <id>` or Settings ->
   Modules.
 - Bug report: include `iimod verify`, `iimod doctor`, module id/version, and the
