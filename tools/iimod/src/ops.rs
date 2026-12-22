@@ -364,7 +364,13 @@ pub(crate) fn module_projection(m: &InstalledModule) -> serde_json::Value {
 /// Rebuild ~/.config/illogical-impulse/modules/index.json from the registry.
 pub(crate) fn write_index_projection(registry: &Registry) -> Result<()> {
     let modules: Vec<serde_json::Value> = registry.modules.iter().map(module_projection).collect();
-    let index = serde_json::json!({ "generatedBy": format!("iimod {}", hostpatch::HOST_VERSION), "modules": modules });
+    let index = serde_json::json!({
+        "generatedBy": format!("iimod {}", hostpatch::HOST_VERSION),
+        // The store page runs this one: another iimod earlier on the PATH may
+        // be too old for it.
+        "program": std::env::current_exe().ok(),
+        "modules": modules,
+    });
     std::fs::create_dir_all(paths::modules_config_dir())?;
     let path = paths::index_projection_path();
     let tmp = path.with_extension("json.tmp");
