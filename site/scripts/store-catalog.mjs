@@ -51,7 +51,7 @@ export function readPackageManifest(bytes, id) {
   throw new Error(`${id}: package has no module.json`)
 }
 
-const inEveryLocale = (text) => (text?.en_US ? { zh_TW: text.en_US, ...text } : text)
+const inEveryLocale = (text) => (text?.en_US ? { ...text, zh_TW: text.zh_TW || text.en_US } : text)
 
 /**
  * One release must not keep all others off the site. A module without a zh_TW name shows its
