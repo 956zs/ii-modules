@@ -6,10 +6,12 @@ use std::time::Duration;
 
 use anyhow::Result;
 
+use crate::catalog;
+use crate::events;
 use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, HostBundle, MutationMode};
-use crate::manifest::Manifest;
+use crate::manifest::{self, Manifest};
 use crate::ops::{
     all_stock_targets, check_deps_conflicts, full_patch_set, load_payload, module_import_ids,
     patch_records_for, project_enabled, recompose_all, validate_payload, wipe_banner,
@@ -20,6 +22,7 @@ use crate::paths;
 use crate::probe;
 use crate::qs;
 use crate::registry::{self, InstalledModule, ModuleState, Registry};
+use crate::scratch::Scratch;
 use crate::store::{self, BackupSet};
 use crate::translations;
 
@@ -29,7 +32,7 @@ const BACKUPS_TO_KEEP: usize = 10;
 type ModuleDicts = BTreeMap<String, BTreeMap<String, String>>;
 type PatchRecords = BTreeMap<String, Vec<PatchInstance>>;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct InstallOpts {
     pub allow_patches: bool,
     pub reinstall: bool,
@@ -39,6 +42,13 @@ pub struct InstallOpts {
     pub origin: Option<String>,
     /// Sibling-index guess from a URL install; weakest precedence.
     pub derived_origin: Option<String>,
+    /// The package must have exactly this hash.
+    pub sha256: Option<String>,
+    /// Download the catalog again even if the cached one is fresh.
+    pub refresh: bool,
+    /// Putting back a removed module: its folder is iimod's own copy, not
+    /// someone's work in progress.
+    pub restoring: bool,
 }
 
 struct InstallCandidate {
@@ -64,42 +74,148 @@ enum InstallReadiness {
     Proceed { upgrading: Option<String> },
 }
 
+/// `source` is a payload folder, a package file, a package URL, or the id of a
+/// module in the catalog. A folder without a manifest does not shadow an id.
 pub fn cmd_install(source: &Path, opts: &InstallOpts) -> Result<()> {
-    // URL sources: download first, and default the update origin to the
-    // sibling index.json so `iimod update` works with nothing typed —
-    // publishers keep an index.json next to their packages (GitHub Releases'
-    // latest/download/ satisfies this for free).
-    let mut opts = opts.clone();
-    let downloaded: Option<std::path::PathBuf>;
-    let source: &Path = match source.to_str() {
-        Some(url) if url.starts_with("https://") || url.starts_with("file://") => {
-            let name = url.rsplit('/').next().unwrap_or("package.iimod");
-            if !name.ends_with(".iimod") {
-                return Err(bail(
-                    exit::USAGE,
-                    format!("URL install expects a .iimod package, got {name:?}"),
-                ));
-            }
-            let dir = paths::tmp_dir().join(format!(
-                "fetch-{}-{}",
-                registry::now_epoch(),
-                std::process::id()
-            ));
-            std::fs::create_dir_all(&dir)?;
-            let file = dir.join(name);
-            crate::update::curl_fetch(url, &file, opts.max_size)?;
-            // Sibling-index guess; outranked by --origin and by an origin
-            // embedded in the package (the publisher's canonical statement).
-            if let Some(i) = url.rfind('/') {
-                opts.derived_origin = Some(format!("{}/index.json", &url[..i]));
-            }
-            downloaded = Some(file);
-            downloaded.as_deref().unwrap()
+    match source.to_str() {
+        Some(url) if is_url(url) => install_url(url, opts),
+        Some(id)
+            if manifest::is_valid_id(id)
+                && !source.is_file()
+                && !source.join("module.json").is_file() =>
+        {
+            install_from_catalog(id, opts)
         }
-        _ => source,
-    };
-    let opts = &opts;
+        _ => {
+            if let Some(expected) = &opts.sha256 {
+                if !source.is_file() {
+                    return Err(bail(exit::USAGE, "--sha256 needs a package or a module id"));
+                }
+                require_sha256(source, expected, &source.display().to_string())?;
+            }
+            install_one(source, opts)
+        }
+    }
+}
 
+fn is_url(source: &str) -> bool {
+    source.starts_with("https://") || source.starts_with("file://")
+}
+
+pub(crate) fn require_sha256(file: &Path, expected: &str, label: &str) -> Result<()> {
+    let digest = store::sha256_file(file)?;
+    if digest.eq_ignore_ascii_case(expected) {
+        return Ok(());
+    }
+    Err(bail(
+        exit::INTEGRITY,
+        format!("{label}: package sha256 mismatch\n  expected: {expected}\n  got:      {digest}"),
+    ))
+}
+
+fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
+    let catalog = catalog::load(opts.refresh)?;
+    let registry = registry::load()?;
+    let plan = catalog.install_plan(id, &registry)?;
+    let wanted = *plan.last().expect("a plan ends with the module itself");
+
+    if let Some(expected) = &opts.sha256 {
+        if !wanted.sha256.eq_ignore_ascii_case(expected) {
+            return Err(bail(
+                exit::INTEGRITY,
+                format!(
+                    "{id}: the catalog now offers another package ({}), not the one asked for",
+                    wanted.version
+                ),
+            ));
+        }
+    }
+    if let Some(installed) = registry.get(id) {
+        if installed.manifest.semver()? >= wanted.version && !opts.reinstall {
+            println!(
+                "{id} v{} already installed; the catalog has {} (use --reinstall to force)",
+                installed.manifest.version, wanted.version
+            );
+            return Ok(());
+        }
+    }
+    // Everything that can stop the last step should stop the first one.
+    let patched: Vec<String> = plan
+        .iter()
+        .filter(|entry| !entry.patches.is_empty())
+        .map(|entry| format!("  {}: {}", entry.id, entry.patches.join(", ")))
+        .collect();
+    if !patched.is_empty() && !opts.allow_patches {
+        return Err(bail(
+            exit::NEEDS_ALLOW_PATCHES,
+            format!(
+                "this changes stock files:\n{}\nRe-run with --allow-patches to agree.",
+                patched.join("\n")
+            ),
+        ));
+    }
+    let missing: Vec<String> = plan
+        .iter()
+        .flat_map(|entry| &entry.requires.system)
+        .filter(|tool| !crate::ops::has_program(&tool.bin))
+        .map(|tool| format!("  {}: {}", tool.bin, tool.hint))
+        .collect();
+    if !missing.is_empty() {
+        return Err(bail(
+            exit::DEPENDENCY,
+            format!("missing programs:\n{}", missing.join("\n")),
+        ));
+    }
+
+    for entry in plan {
+        events::stage(&entry.id, "download");
+        println!("{} {}", entry.id, entry.version);
+        install_url(
+            &entry.url,
+            &InstallOpts {
+                origin: opts
+                    .origin
+                    .clone()
+                    .or_else(|| Some(catalog.index_url.clone())),
+                sha256: Some(entry.sha256.clone()),
+                no_enable: opts.no_enable && entry.id == id,
+                reinstall: opts.reinstall && entry.id == id,
+                ..opts.clone()
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Download a package, and default the update origin to the sibling
+/// index.json so `iimod update` works with nothing typed — publishers keep an
+/// index.json next to their packages (GitHub Releases' latest/download/
+/// satisfies this for free).
+fn install_url(url: &str, opts: &InstallOpts) -> Result<()> {
+    let name = url.rsplit('/').next().unwrap_or("package.iimod");
+    if !name.ends_with(".iimod") {
+        return Err(bail(
+            exit::USAGE,
+            format!("URL install expects a .iimod package, got {name:?}"),
+        ));
+    }
+    let scratch = Scratch::new("fetch")?;
+    let file = scratch.path().join(name);
+    crate::update::curl_fetch(url, &file, opts.max_size)?;
+    if let Some(expected) = &opts.sha256 {
+        require_sha256(&file, expected, name)?;
+    }
+    let mut opts = opts.clone();
+    // Sibling-index guess; outranked by --origin and by an origin embedded in
+    // the package (the publisher's canonical statement).
+    if let Some(i) = url.rfind('/') {
+        opts.derived_origin = Some(format!("{}/index.json", &url[..i]));
+    }
+    install_one(&file, &opts)
+}
+
+/// Install one payload folder or package file.
+pub(crate) fn install_one(source: &Path, opts: &InstallOpts) -> Result<()> {
     let mutation = hoststate::mutation_preflight(MutationMode::Normal)?;
     let registry = registry::load()?;
     reject_wiped_tree(&registry)?;
@@ -107,16 +223,12 @@ pub fn cmd_install(source: &Path, opts: &InstallOpts) -> Result<()> {
     let Some(mut prepared) = prepare_install(source, opts, registry, mutation.host())? else {
         return Ok(());
     };
-    if opts.no_enable {
-        // Before any composition: a disabled module contributes no patches,
-        // so applying them first would strand "disabled but still patched".
-        let id = prepared.candidate.manifest.id.clone();
-        prepared.next.get_mut(&id).unwrap().state = ModuleState::Disabled;
-    }
+    events::stage(&prepared.candidate.manifest.id, "install");
+    prepared.next.host_version = Some(hostpatch::HOST_VERSION.to_string());
     let backups = begin_install_journal(&prepared)?;
     let result = apply_install_mutation(&mut prepared, mutation.host())
         .and_then(|_| mutation.activate_after_host_write())
-        .and_then(|_| commit_install(&mut prepared, opts));
+        .and_then(|_| commit_install(&prepared));
     if let Err(e) = result {
         eprintln!("install failed — rolling back: {e}");
         rollback_install(&prepared, &backups);
@@ -141,7 +253,7 @@ fn prepare_install(
     registry: Registry,
     host: &HostBundle,
 ) -> Result<Option<PreparedInstall>> {
-    let candidate = load_candidate(source, opts.max_size)?;
+    let candidate = load_candidate(source, opts)?;
     let readiness = assess_candidate(&candidate, &registry, opts)?;
     let upgrading = match readiness {
         InstallReadiness::AlreadyCurrent => return Ok(None),
@@ -156,7 +268,7 @@ fn prepare_install(
     if let Some(o) = &origin {
         println!("update origin: {o}");
     }
-    let next = registry_with_candidate(&registry, &candidate, origin.as_deref())?;
+    let next = registry_with_candidate(&registry, &candidate, origin.as_deref(), opts.no_enable)?;
     if candidate.payload.from_package
         && next
             .get(&candidate.manifest.id)
@@ -189,13 +301,13 @@ fn prepare_install(
     }))
 }
 
-fn load_candidate(source: &Path, max_size: u64) -> Result<InstallCandidate> {
-    let payload = load_payload(source, max_size)?;
+fn load_candidate(source: &Path, opts: &InstallOpts) -> Result<InstallCandidate> {
+    let payload = load_payload(source, opts.max_size)?;
     let (manifest, warnings) = validate_payload(&payload.dir)?;
     for w in &warnings {
         eprintln!("warning: {w}");
     }
-    if !payload.from_package {
+    if !payload.from_package && !opts.restoring {
         eprintln!(
             "note: installing from a directory (developer mode) — no package integrity check"
         );
@@ -250,8 +362,16 @@ fn registry_with_candidate(
     registry: &Registry,
     candidate: &InstallCandidate,
     origin: Option<&str>,
+    disabled: bool,
 ) -> Result<Registry> {
     let mut next = registry.clone();
+    // An upgrade does not switch a module on that its owner switched off.
+    // Decided before any composition: a disabled module contributes no
+    // patches, so applying them first would strand "disabled but patched".
+    let disabled = disabled
+        || next
+            .get(&candidate.manifest.id)
+            .is_some_and(|m| matches!(m.state, ModuleState::Disabled));
     // Upgrades keep their update origin unless the caller supplies a new one.
     let origin = origin.map(str::to_string).or_else(|| {
         next.get(&candidate.manifest.id)
@@ -266,7 +386,11 @@ fn registry_with_candidate(
     }
     next.modules.push(InstalledModule {
         manifest: candidate.manifest.clone(),
-        state: ModuleState::Enabled,
+        state: if disabled {
+            ModuleState::Disabled
+        } else {
+            ModuleState::Enabled
+        },
         files,
         patch_records: candidate.patch_records.clone(),
         translation_keys: BTreeMap::new(),
@@ -322,24 +446,7 @@ fn begin_install_journal(prepared: &PreparedInstall) -> Result<BackupSet> {
             &prepared.candidate.manifest.version,
         ),
     )?;
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        backups.add(label, &path)?;
-    }
+    backups.add_host()?;
     write_install_journal(prepared, &backups)?;
     Ok(backups)
 }
@@ -449,34 +556,16 @@ fn rollback_install(prepared: &PreparedInstall, backups: &BackupSet) {
             &prepared.candidate.manifest.version,
         ),
     );
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        let _ = backups.restore(label, &path);
-    }
+    backups.restore_host();
     let _ = std::fs::remove_file(paths::journal_path());
 }
 
-fn commit_install(prepared: &mut PreparedInstall, opts: &InstallOpts) -> Result<()> {
-    prepared.next.host_version = Some(hostpatch::HOST_VERSION.to_string());
+fn commit_install(prepared: &PreparedInstall) -> Result<()> {
     registry::save(&prepared.next)?;
     project_new_state(&prepared.next)?;
     store::prune_backups(BACKUPS_TO_KEEP)?;
     reload_and_reconcile(&prepared.next)?;
-    print_install_result(prepared, opts);
+    print_install_result(prepared);
     Ok(())
 }
 
@@ -502,16 +591,18 @@ fn reload_and_reconcile(registry: &Registry) -> Result<()> {
     Ok(())
 }
 
-fn print_install_result(prepared: &PreparedInstall, opts: &InstallOpts) {
+fn print_install_result(prepared: &PreparedInstall) {
     let manifest = &prepared.candidate.manifest;
+    let off = match prepared.next.get(&manifest.id).map(|m| m.state) {
+        Some(ModuleState::Disabled) => " (disabled)",
+        _ => "",
+    };
     if let Some(old) = &prepared.upgrading {
-        println!("✓ upgraded {} {} → {}", manifest.id, old, manifest.version);
-    } else {
         println!(
-            "✓ installed {} v{}{}",
-            manifest.id,
-            manifest.version,
-            if opts.no_enable { " (disabled)" } else { "" }
+            "✓ upgraded {} {} → {}{off}",
+            manifest.id, old, manifest.version
         );
+    } else {
+        println!("✓ installed {} v{}{off}", manifest.id, manifest.version);
     }
 }

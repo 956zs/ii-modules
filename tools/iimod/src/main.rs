@@ -1,6 +1,9 @@
+mod catalog;
 mod commands;
 mod doctor;
+mod events;
 mod exit;
+mod guard;
 mod hostpatch;
 mod hoststate;
 mod i18n;
@@ -15,8 +18,10 @@ mod probe;
 mod qs;
 mod recovery;
 mod registry;
+mod scratch;
 mod store;
 mod translations;
+mod trash;
 mod update;
 mod verify;
 
@@ -31,6 +36,12 @@ use clap::{Parser, Subcommand};
     about = "IIMP module manager for the illogical-impulse Quickshell config"
 )]
 struct Cli {
+    /// Print one JSON object per line; the last one is the result
+    #[arg(long, global = true)]
+    json: bool,
+    /// Wait for another running iimod instead of failing
+    #[arg(long, global = true)]
+    wait: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -62,8 +73,26 @@ enum Command {
         #[arg(long, default_value_t = pkg::DEFAULT_MAX_UNPACKED)]
         max_size: u64,
     },
-    /// Install (or upgrade) a module from a payload dir or .iimod package
+    /// List the modules in the catalog
+    Search {
+        /// Only modules whose id, name or description contains this
+        query: Option<String>,
+        /// Download the catalog again even if it is recent
+        #[arg(long)]
+        refresh: bool,
+        /// Use the downloaded copy only
+        #[arg(long, conflicts_with = "refresh")]
+        cached: bool,
+        /// With --json: fetch pictures for this language, e.g. zh_TW
+        #[arg(long)]
+        pictures: Option<String>,
+        /// With --pictures: prefer the set closest to this colour (#rrggbb)
+        #[arg(long, requires = "pictures")]
+        accent: Option<String>,
+    },
+    /// Install (or upgrade) a module: catalog id, .iimod file or URL, payload dir
     Install {
+        /// Module id from `iimod search`, package file, package URL, or payload dir
         source: PathBuf,
         /// Required for Tier B modules (they modify stock files)
         #[arg(long)]
@@ -77,6 +106,12 @@ enum Command {
         /// Record an update index URL for `iimod update` (https:// or file://)
         #[arg(long)]
         origin: Option<String>,
+        /// Refuse any package but the one with this hash
+        #[arg(long)]
+        sha256: Option<String>,
+        /// Download the catalog again even if it is recent
+        #[arg(long)]
+        refresh: bool,
         #[arg(long, default_value_t = pkg::DEFAULT_MAX_UNPACKED)]
         max_size: u64,
     },
@@ -99,6 +134,11 @@ enum Command {
         /// Also remove all dependent modules (listed before removal)
         #[arg(long)]
         cascade: bool,
+    },
+    /// Bring back removed modules in the version they had
+    Restore {
+        #[arg(required = true)]
+        ids: Vec<String>,
     },
     /// Enable a module (auto-enables its installed dependencies)
     Enable { id: String },
@@ -150,12 +190,30 @@ enum Command {
     },
     /// Re-install host + all modules after a dots-hyprland update
     Reapply,
+    /// Offer a reapply when a dots-hyprland update has removed the modules
+    Guard {
+        #[command(subcommand)]
+        command: GuardCommand,
+    },
     /// Environment and state sanity report
     Doctor {
         /// Rebuild a lost/corrupt registry from the store (modules land disabled)
         #[arg(long)]
         rebuild_registry: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum GuardCommand {
+    /// Watch the shell's files (systemd user unit)
+    On,
+    /// Stop watching
+    Off,
+    /// Say whether it is on
+    Status,
+    /// Check now and ask; started by the unit
+    #[command(hide = true)]
+    Run,
 }
 
 #[derive(Subcommand)]
@@ -184,9 +242,11 @@ enum I18nCommand {
     },
 }
 
-fn run() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-    match cli.command {
+/// Longer than any single operation takes, so a queue of them gets through.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+fn run(command: Command) -> anyhow::Result<()> {
+    match command {
         Command::I18n { command } => match command {
             I18nCommand::Extract { source, all } => {
                 i18n::cmd_extract(source.as_deref(), all, pkg::DEFAULT_MAX_UNPACKED)
@@ -213,6 +273,8 @@ fn run() -> anyhow::Result<()> {
             reinstall,
             no_enable,
             origin,
+            sha256,
+            refresh,
             max_size,
         } => install::cmd_install(
             &source,
@@ -222,9 +284,23 @@ fn run() -> anyhow::Result<()> {
                 no_enable,
                 max_size,
                 origin,
-                derived_origin: None,
+                sha256,
+                refresh,
+                ..Default::default()
             },
         ),
+        Command::Search {
+            query,
+            refresh,
+            cached,
+            pictures,
+            accent,
+        } => catalog::cmd_search(&catalog::SearchOpts {
+            query,
+            refresh,
+            cached,
+            look: pictures.map(|locale| catalog::Look { locale, accent }),
+        }),
         Command::Update {
             id,
             allow_patches,
@@ -232,6 +308,7 @@ fn run() -> anyhow::Result<()> {
             max_size,
         } => update::cmd_update(id.as_deref(), allow_patches, dry_run, max_size),
         Command::Uninstall { id, cascade } => commands::cmd_uninstall(&id, cascade),
+        Command::Restore { ids } => trash::cmd_restore(&ids),
         Command::Enable { id } => commands::cmd_set_state(&id, true),
         Command::Disable { id } => commands::cmd_set_state(&id, false),
         Command::Page { id, page } => commands::cmd_page(&id, page),
@@ -248,6 +325,12 @@ fn run() -> anyhow::Result<()> {
         Command::Verify => verify::cmd_verify(),
         Command::Repair { id } => recovery::cmd_repair(id.as_deref()),
         Command::Reapply => recovery::cmd_reapply(),
+        Command::Guard { command } => match command {
+            GuardCommand::On => guard::cmd_on(),
+            GuardCommand::Off => guard::cmd_off(),
+            GuardCommand::Status => guard::cmd_status(),
+            GuardCommand::Run => guard::cmd_run(),
+        },
         Command::Doctor { rebuild_registry } => doctor::cmd_doctor(rebuild_registry),
     }
 }
@@ -257,7 +340,15 @@ fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
-    match run() {
+    let cli = Cli::parse();
+    if cli.wait {
+        registry::set_lock_wait(LOCK_WAIT);
+    }
+    if cli.json {
+        let result = events::start().and_then(|_| run(cli.command));
+        std::process::exit(events::finish(&result));
+    }
+    match run(cli.command) {
         Ok(()) => std::process::exit(exit::OK),
         Err(e) => {
             eprintln!("error: {e}");

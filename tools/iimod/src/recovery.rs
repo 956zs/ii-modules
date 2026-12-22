@@ -119,6 +119,7 @@ pub fn cmd_reapply() -> Result<()> {
             reapply_empty_registry(&registry, &mutation, &stock_targets)?;
             return Ok(Vec::new());
         }
+        crate::events::stage("", "reapply");
         let mut issues = probe_modules(&mut registry, &order, &ii);
         refresh_pristine_snapshots(&stock_targets, &ii)?;
         restore_surviving_payloads(&mut registry, &order, &mut issues)?;
@@ -171,24 +172,7 @@ fn begin_reapply_journal(
         backups.add_tree(&format!("modules/{id}"), &paths::mod_root().join(id))?;
         backups.add_tree(&format!("store/{id}"), &paths::store_dir().join(id))?;
     }
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        backups.add(label, &path)?;
-    }
+    backups.add_host()?;
     std::fs::write(
         paths::journal_path(),
         serde_json::to_string_pretty(&serde_json::json!({
@@ -233,24 +217,7 @@ fn rollback_reapply(
         let _ = backups.restore_tree(&format!("modules/{id}"), &paths::mod_root().join(id));
         let _ = backups.restore_tree(&format!("store/{id}"), &paths::store_dir().join(id));
     }
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        let _ = backups.restore(label, &path);
-    }
+    backups.restore_host();
     let _ = backups.restore_tree("host-state", &paths::host_state_dir());
     let _ = std::fs::remove_file(paths::journal_path());
 }

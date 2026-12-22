@@ -15,15 +15,18 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use serde_json::json;
+
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
+use crate::events;
 use crate::exit::{self, bail};
 use crate::install::{self, InstallOpts};
 use crate::registry;
-use crate::store;
+use crate::scratch::Scratch;
 
-const INDEX_MAX_BYTES: u64 = 1024 * 1024; // an index is small; 1 MiB is generous
+pub(crate) const INDEX_MAX_BYTES: u64 = 1024 * 1024; // an index is small; 1 MiB is generous
 const CURL_TIMEOUT_SECS: u32 = 60;
 
 #[derive(Debug, Deserialize)]
@@ -42,7 +45,7 @@ struct IndexEntry {
     sha256: String,
 }
 
-fn check_url_scheme(url: &str) -> Result<()> {
+pub(crate) fn check_url_scheme(url: &str) -> Result<()> {
     if url.starts_with("https://") || url.starts_with("file://") {
         Ok(())
     } else {
@@ -54,8 +57,9 @@ fn check_url_scheme(url: &str) -> Result<()> {
 }
 
 /// Resolve a possibly-relative package URL against the index URL's directory.
-fn resolve_url(index_url: &str, url: &str) -> String {
-    if url.starts_with("https://") || url.starts_with("file://") {
+pub(crate) fn resolve_url(index_url: &str, url: &str) -> String {
+    // Another scheme is not a file name: leave it for `check_url_scheme`.
+    if url.contains("://") {
         return url.to_string();
     }
     match index_url.rfind('/') {
@@ -64,38 +68,54 @@ fn resolve_url(index_url: &str, url: &str) -> String {
     }
 }
 
+fn curl(max_bytes: u64) -> std::process::Command {
+    let mut curl = std::process::Command::new("curl");
+    curl.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https,file",
+        "--max-time",
+        &CURL_TIMEOUT_SECS.to_string(),
+        "--max-filesize",
+        &max_bytes.to_string(),
+    ]);
+    curl
+}
+
+/// Best effort, in parallel: the caller checks what arrived.
+pub(crate) fn curl_fetch_all(jobs: &[(String, PathBuf)], max_bytes: u64) {
+    let mut curl = curl(max_bytes);
+    curl.arg("--parallel");
+    for (url, out) in jobs {
+        if check_url_scheme(url).is_ok() {
+            curl.arg("--output").arg(out).arg(url);
+        }
+    }
+    let _ = curl.status();
+}
+
 pub(crate) fn curl_fetch(url: &str, out: &Path, max_bytes: u64) -> Result<()> {
     check_url_scheme(url)?;
-    let status = std::process::Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto",
-            "=https,file",
-            "--max-time",
-            &CURL_TIMEOUT_SECS.to_string(),
-            "--max-filesize",
-            &max_bytes.to_string(),
-            "--output",
-        ])
+    let status = curl(max_bytes)
+        .arg("--output")
         .arg(out)
         .arg(url)
         .status()
         .context("running curl (is curl installed?)")?;
     if !status.success() {
-        return Err(bail(
-            exit::INTERNAL,
-            format!("curl failed for {url} (exit {:?})", status.code()),
-        ));
+        return Err(exit::network(format!(
+            "curl failed for {url} (exit {:?})",
+            status.code()
+        )));
     }
     let len = std::fs::metadata(out).map(|m| m.len()).unwrap_or(0);
     if len == 0 || len > max_bytes {
-        return Err(bail(
-            exit::INTERNAL,
-            format!("fetched {url}: implausible size {len} bytes"),
-        ));
+        return Err(exit::network(format!(
+            "fetched {url}: implausible size {len} bytes"
+        )));
     }
     Ok(())
 }
@@ -152,7 +172,8 @@ pub fn cmd_update(
         }
     }
 
-    let tmp = tmpdir()?;
+    let scratch = Scratch::new("update")?;
+    let tmp = scratch.path();
     let mut indexes: BTreeMap<String, Index> = BTreeMap::new();
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut skipped_no_origin = 0u32;
@@ -163,7 +184,7 @@ pub fn cmd_update(
             continue;
         };
         if !indexes.contains_key(origin) {
-            indexes.insert(origin.clone(), fetch_index(origin, &tmp)?);
+            indexes.insert(origin.clone(), fetch_index(origin, tmp)?);
         }
         let index = &indexes[origin];
         let Some(entry) = index.modules.get(&m.manifest.id) else {
@@ -189,6 +210,14 @@ pub fn cmd_update(
         }
     }
 
+    events::set_data(json!({
+        "updates": candidates.iter().map(|c| json!({
+            "id": c.id,
+            "installed": c.installed.to_string(),
+            "available": c.available.to_string(),
+            "tierB": c.tier_b,
+        })).collect::<Vec<_>>(),
+    }));
     if candidates.is_empty() {
         println!(
             "✓ everything up to date{}",
@@ -225,39 +254,19 @@ pub fn cmd_update(
 
     for c in &candidates {
         let pkg_path = tmp.join(format!("{}-{}.iimod", c.id, c.available));
+        events::stage(&c.id, "download");
         curl_fetch(&c.package_url, &pkg_path, max_size)?;
-        let digest = store::sha256_file(&pkg_path)?;
-        if digest != c.sha256 {
-            return Err(bail(
-                exit::INTEGRITY,
-                format!(
-                    "{}: package sha256 mismatch\n  index: {}\n  got:   {}",
-                    c.id, c.sha256, digest
-                ),
-            ));
-        }
-        install::cmd_install(
+        install::require_sha256(&pkg_path, &c.sha256, &c.id)?;
+        // No origin given: the recorded one stays.
+        install::install_one(
             &pkg_path,
             &InstallOpts {
                 allow_patches,
-                reinstall: false,
-                no_enable: false,
                 max_size,
-                origin: None, // preserve the recorded origin
-                derived_origin: None,
+                ..Default::default()
             },
         )?;
     }
     println!("✓ updated {} module(s)", candidates.len());
     Ok(())
-}
-
-fn tmpdir() -> Result<PathBuf> {
-    let dir = crate::paths::tmp_dir().join(format!(
-        "update-{}-{}",
-        registry::now_epoch(),
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
 }

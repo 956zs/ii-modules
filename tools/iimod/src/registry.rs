@@ -230,12 +230,49 @@ pub struct Lock {
     _file: std::fs::File,
 }
 
+/// `--wait`: how long a mutation waits for another iimod before it fails.
+static LOCK_WAIT_SECS: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_lock_wait(limit: std::time::Duration) {
+    LOCK_WAIT_SECS.store(limit.as_secs(), Ordering::Relaxed);
+}
+
 impl Lock {
     pub fn acquire() -> Result<Lock> {
-        Self::acquire_at(&paths::mutation_lock_path())
+        let limit = std::time::Duration::from_secs(LOCK_WAIT_SECS.load(Ordering::Relaxed));
+        Self::acquire_within(&paths::mutation_lock_path(), limit)
     }
 
+    /// Bounded wait for the holder to finish. Waiters are not strictly first
+    /// come, first served; every caller must therefore read its state after
+    /// this returns, never before.
+    fn acquire_within(path: &Path, limit: std::time::Duration) -> Result<Lock> {
+        let deadline = std::time::Instant::now() + limit;
+        let mut announced = false;
+        loop {
+            match Self::try_acquire_at(path)? {
+                Attempt::Acquired(lock) => return Ok(lock),
+                Attempt::Held(holder) => {
+                    if holder == "1\n" || std::time::Instant::now() >= deadline {
+                        return Err(lock_held_error(path, &holder));
+                    }
+                    if !announced {
+                        announced = true;
+                        eprintln!("waiting for another iimod (pid {})", holder.trim());
+                        crate::events::emit(serde_json::json!({ "event": "wait" }));
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
+    #[cfg(test)]
     pub fn acquire_at(path: &Path) -> Result<Lock> {
+        Self::acquire_within(path, std::time::Duration::ZERO)
+    }
+
+    fn try_acquire_at(path: &Path) -> Result<Attempt> {
         std::fs::create_dir_all(path.parent().expect("lock path has a parent"))?;
         let mut file = std::fs::OpenOptions::new()
             .read(true)
@@ -249,8 +286,7 @@ impl Lock {
             let error = std::io::Error::last_os_error();
             let code = error.raw_os_error();
             if code == Some(libc::EWOULDBLOCK) || code == Some(libc::EAGAIN) {
-                let holder = read_lock_holder(&mut file);
-                return Err(lock_held_error(path, &holder));
+                return Ok(Attempt::Held(read_lock_holder(&mut file)));
             }
             return Err(bail(exit::STATE, format!("cannot acquire lock: {error}")));
         }
@@ -263,8 +299,14 @@ impl Lock {
         file.seek(SeekFrom::Start(0))?;
         writeln!(file, "{}", std::process::id())?;
         file.sync_all()?;
-        Ok(Lock { _file: file })
+        Ok(Attempt::Acquired(Lock { _file: file }))
     }
+}
+
+enum Attempt {
+    Acquired(Lock),
+    /// What the holder wrote into the file: its pid.
+    Held(String),
 }
 
 fn read_lock_holder(file: &mut std::fs::File) -> String {

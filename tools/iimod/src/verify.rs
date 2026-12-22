@@ -3,47 +3,104 @@
 use std::path::Path;
 
 use anyhow::Result;
+use serde_json::json;
 
+use crate::events;
 use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, HostBundle};
-use crate::ops::{full_patch_set, leftover_patches, module_import_ids, wipe_banner};
+use crate::ops::{full_patch_set, leftover_patches, module_import_ids, wipe_banner, Leftover};
 use crate::patch;
 use crate::paths;
 use crate::registry::{self, InstalledModule, Registry};
 use crate::store;
 
-pub fn cmd_verify() -> Result<()> {
+/// What is installed compared with what should be.
+pub(crate) struct Health {
+    wiped: bool,
+    /// Module id → state.
+    modules: Vec<(String, &'static str)>,
+    leftovers: Vec<Leftover>,
+    host: &'static str,
+}
+
+impl Health {
+    fn intact(&self) -> bool {
+        !self.wiped
+            && self.modules.iter().all(|(_, state)| *state == "intact")
+            && self.leftovers.is_empty()
+            && self.host == "intact"
+    }
+
+    /// Whether `iimod reapply` has something to put right. Nothing installed
+    /// means nothing to put back.
+    pub(crate) fn needs_reapply(&self) -> bool {
+        !self.modules.is_empty() && !self.intact()
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "wiped": self.wiped,
+            "needsReapply": self.needs_reapply(),
+            "host": self.host,
+            "modules": self.modules.iter()
+                .map(|(id, state)| json!({ "id": id, "state": state }))
+                .collect::<Vec<_>>(),
+            "leftovers": self.leftovers.iter()
+                .map(|left| json!({ "id": left.owner, "file": left.file }))
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+pub(crate) fn check() -> Result<Health> {
     let registry = registry::load()?;
-    if report_wiped_tree(&registry) {
+    if wipe_banner(&registry) {
+        return Ok(Health {
+            wiped: true,
+            modules: registry
+                .modules
+                .iter()
+                .map(|module| (module.manifest.id.clone(), "wiped"))
+                .collect(),
+            leftovers: Vec::new(),
+            host: "wiped",
+        });
+    }
+    let host = hoststate::selected_for_read().inspect_err(|_| {
+        println!("{:<24} bundle-corrupt", "(host)");
+    })?;
+    let ii = paths::ii_root();
+    let modules = registry
+        .modules
+        .iter()
+        .map(|module| {
+            let state = verify_module(host.as_ref(), &registry, module, &ii)?;
+            Ok((module.manifest.id.clone(), state))
+        })
+        .collect::<Result<_>>()?;
+    Ok(Health {
+        wiped: false,
+        modules,
+        leftovers: leftover_patches(&registry),
+        host: host_state(&registry, host.as_ref()),
+    })
+}
+
+pub fn cmd_verify() -> Result<()> {
+    let health = check()?;
+    events::set_data(health.to_json());
+    for (id, state) in &health.modules {
+        println!("{id:<24} {state}");
+    }
+    if health.wiped {
         return Err(bail(exit::STATE, "shell tree wiped — run: iimod reapply"));
     }
-
-    let host = match hoststate::selected_for_read() {
-        Ok(Some(host)) => Some(host),
-        Ok(None) => None,
-        Err(e) => {
-            println!("{:<24} bundle-corrupt", "(host)");
-            return Err(e);
-        }
-    };
-    let ii = paths::ii_root();
-    let mut bad = 0;
-    for module in &registry.modules {
-        let state = verify_module(host.as_ref(), &registry, module, &ii)?;
-        if state != "intact" {
-            bad += 1;
-        }
-        println!("{:<24} {}", module.manifest.id, state);
-    }
-    for leftover in leftover_patches(&registry) {
-        bad += 1;
+    for leftover in &health.leftovers {
         println!("{:<24} leftover-patch in {}", leftover.owner, leftover.file);
     }
-
-    let host_state = host_state(&registry, host.as_ref());
-    println!("{:<24} {}", "(host)", host_state);
-    if bad > 0 || host_state != "intact" {
+    println!("{:<24} {}", "(host)", health.host);
+    if !health.intact() {
         return Err(bail(
             exit::STATE,
             "verify found problems — see states above (repair/reapply)",
@@ -51,16 +108,6 @@ pub fn cmd_verify() -> Result<()> {
     }
     println!("✓ all intact");
     Ok(())
-}
-
-fn report_wiped_tree(registry: &Registry) -> bool {
-    if !wipe_banner(registry) {
-        return false;
-    }
-    for module in &registry.modules {
-        println!("{:<24} wiped", module.manifest.id);
-    }
-    true
 }
 
 fn verify_module(
@@ -136,20 +183,7 @@ fn host_state(registry: &Registry, host: Option<&HostBundle>) -> &'static str {
     {
         return "sentinel-mismatch";
     }
-    if std::fs::read(paths::host_dir().join("ModuleHost.qml"))
-        .ok()
-        .as_deref()
-        != Some(host.module_host_qml.as_slice())
-        || std::fs::read(paths::host_dir().join("ModulesConfig.qml"))
-            .ok()
-            .as_deref()
-            != Some(host.modules_config_qml.as_slice())
-        || (!host.bar_slot_qml.is_empty()
-            && std::fs::read(paths::host_dir().join("BarSlot.qml"))
-                .ok()
-                .as_deref()
-                != Some(host.bar_slot_qml.as_slice()))
-    {
+    if !host.live_files_match() {
         return "assets-modified";
     }
     let imports = hostpatch::module_imports_content(&module_import_ids(registry));

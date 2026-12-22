@@ -17,6 +17,8 @@ pub const PROTOCOL: i32 = 10;
 pub struct ExitError {
     pub code: i32,
     pub message: String,
+    /// Tells apart what the exit code does not; see `kind_of`.
+    kind: Option<&'static str>,
 }
 
 impl std::fmt::Display for ExitError {
@@ -31,6 +33,16 @@ pub fn bail(code: i32, message: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(ExitError {
         code,
         message: message.into(),
+        kind: None,
+    })
+}
+
+/// A download that did not work. Same exit code as before (INTERNAL).
+pub fn network(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(ExitError {
+        code: INTERNAL,
+        message: message.into(),
+        kind: Some("network"),
     })
 }
 
@@ -39,4 +51,23 @@ pub fn code_of(err: &anyhow::Error) -> i32 {
     err.downcast_ref::<ExitError>()
         .map(|e| e.code)
         .unwrap_or(INTERNAL)
+}
+
+/// The same as a word, for `--json` readers.
+pub fn kind_of(err: &anyhow::Error) -> &'static str {
+    if let Some(kind) = err.downcast_ref::<ExitError>().and_then(|e| e.kind) {
+        return kind;
+    }
+    match code_of(err) {
+        USAGE => "usage",
+        VALIDATION => "validation",
+        PROBE => "incompatible",
+        DEPENDENCY => "dependency",
+        INTEGRITY => "integrity",
+        STATE => "state",
+        ANCHOR => "anchor",
+        NEEDS_ALLOW_PATCHES => "needs-allow-patches",
+        PROTOCOL => "protocol",
+        _ => "internal",
+    }
 }

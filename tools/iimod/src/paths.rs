@@ -85,6 +85,27 @@ pub fn tmp_dir() -> PathBuf {
     state_root().join("tmp")
 }
 
+/// Removed modules, kept so `iimod restore` works without a network.
+pub fn trash_dir() -> PathBuf {
+    state_root().join("trash")
+}
+
+/// Downloaded store data; safe to delete at any time.
+pub fn cache_root() -> PathBuf {
+    std::env::var_os("IIMOD_CACHE_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CACHE_HOME").map(|dir| PathBuf::from(dir).join("iimp")))
+        .unwrap_or_else(|| home().join(".cache/iimp"))
+}
+
+/// Where systemd looks for the user's own units.
+pub fn user_units_dir() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".config"))
+        .join("systemd/user")
+}
+
 pub fn modules_config_dir() -> PathBuf {
     shell_config_root().join("modules")
 }

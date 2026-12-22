@@ -16,7 +16,8 @@ use crate::patch::{self, PatchInstance};
 use crate::paths;
 use crate::pkg;
 use crate::qs;
-use crate::registry::{self, ModuleState, Registry};
+use crate::registry::{InstalledModule, ModuleState, Registry};
+use crate::scratch::Scratch;
 use crate::store;
 use crate::translations;
 
@@ -25,8 +26,8 @@ pub(crate) struct Payload {
     pub(crate) from_package: bool,
     /// Update origin embedded in the package's integrity.json, if any.
     pub(crate) embedded_origin: Option<String>,
-    /// Temp extraction dir to clean up on drop (packages only).
-    _tmp: Option<PathBuf>,
+    /// Extraction directory of a package; removed on drop.
+    _tmp: Option<Scratch>,
 }
 
 pub(crate) fn load_payload(source: &Path, max_size: u64) -> Result<Payload> {
@@ -39,12 +40,8 @@ pub(crate) fn load_payload(source: &Path, max_size: u64) -> Result<Payload> {
         });
     }
     if source.is_file() {
-        let tmp = paths::tmp_dir().join(format!(
-            "unpack-{}-{}",
-            registry::now_epoch(),
-            std::process::id()
-        ));
-        let unpacked = pkg::unpack(source, &tmp, max_size)?;
+        let tmp = Scratch::new("unpack")?;
+        let unpacked = pkg::unpack(source, tmp.path(), max_size)?;
         return Ok(Payload {
             dir: unpacked.payload,
             from_package: true,
@@ -153,9 +150,7 @@ pub(crate) fn check_deps_conflicts(m: &Manifest, registry: &Registry) -> Result<
         }
     }
     for sys in &m.requires.system {
-        let found = std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(&sys.bin).is_file()));
-        if !found {
+        if !has_program(&sys.bin) {
             problems.push(format!(
                 "missing system binary {:?} (hint: {})",
                 sys.bin, sys.hint
@@ -183,6 +178,11 @@ pub(crate) fn check_deps_conflicts(m: &Manifest, registry: &Registry) -> Result<
             format!("dependency check failed:\n  ✗ {}", problems.join("\n  ✗ ")),
         ))
     }
+}
+
+pub(crate) fn has_program(bin: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(bin).is_file()))
 }
 
 /// All patches for `rel` from host + registry (minus `exclude` module).
@@ -341,24 +341,29 @@ pub(crate) fn recompose_all(
     Ok(touched)
 }
 
+/// One installed module as the settings page and `iimod list --json` see it.
+pub(crate) fn module_projection(m: &InstalledModule) -> serde_json::Value {
+    serde_json::json!({
+        "id": m.manifest.id,
+        "name": m.manifest.name,
+        "description": m.manifest.description,
+        "version": m.manifest.version,
+        "slots": m.manifest.slots,
+        "state": m.state,
+        "settings": m.manifest.entries.settings,
+        "tierB": m.manifest.is_tier_b(),
+        "patches": m.patch_records.keys().collect::<Vec<_>>(),
+        "capabilities": m.manifest.capabilities,
+        "tools": m.manifest.requires.system.iter().map(|tool| &tool.bin).collect::<Vec<_>>(),
+        "needs": m.manifest.requires.modules.iter().map(|need| &need.id).collect::<Vec<_>>(),
+        "authors": m.manifest.authors,
+        "origin": m.origin,
+    })
+}
+
 /// Rebuild ~/.config/illogical-impulse/modules/index.json from the registry.
 pub(crate) fn write_index_projection(registry: &Registry) -> Result<()> {
-    let modules: Vec<serde_json::Value> = registry
-        .modules
-        .iter()
-        .map(|m| {
-            serde_json::json!({
-                "id": m.manifest.id,
-                "name": m.manifest.name,
-                "description": m.manifest.description,
-                "version": m.manifest.version,
-                "slots": m.manifest.slots,
-                "state": m.state,
-                "settings": m.manifest.entries.settings,
-                "tierB": m.manifest.is_tier_b(),
-            })
-        })
-        .collect();
+    let modules: Vec<serde_json::Value> = registry.modules.iter().map(module_projection).collect();
     let index = serde_json::json!({ "generatedBy": format!("iimod {}", hostpatch::HOST_VERSION), "modules": modules });
     std::fs::create_dir_all(paths::modules_config_dir())?;
     let path = paths::index_projection_path();

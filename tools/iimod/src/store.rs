@@ -204,6 +204,18 @@ impl BackupSet {
         Ok(())
     }
 
+    /// The host's own files and which generation is active.
+    pub fn add_host(&self) -> Result<()> {
+        self.add_tree("host/live", &paths::host_dir())?;
+        self.add("host/current.json", &paths::host_current_path())
+    }
+
+    /// Best effort, like every step of a rollback.
+    pub fn restore_host(&self) {
+        let _ = self.restore_tree("host/live", &paths::host_dir());
+        let _ = self.restore("host/current.json", &paths::host_current_path());
+    }
+
     pub fn add_tree(&self, label: &str, absolute: &Path) -> Result<()> {
         if absolute.exists() {
             copy_tree(absolute, &self.dir.join(label))?;
