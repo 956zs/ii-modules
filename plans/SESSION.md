@@ -1,6 +1,7 @@
 ## 2026-12-22 store in Settings > Modules
 
-Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, host generation 5.
+Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, host generation 7
+(5 and 6 went to the unreleased `feat/iimod-modules-page-redesign`, which is installed on the live shell).
 
 - ✅ `catalog.json`: facts from released packages, wording and pictures from the site.
 - ✅ CLI: `search`, `install <id>`, `restore`, `guard`, `--json`, `--wait`; `update` continues past

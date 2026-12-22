@@ -2,7 +2,7 @@
 
 ## Status
 
-Built on `feat/module-store`: `iimod` 1.6.0, host generation 5. Waiting for the owner to merge and
+Built on `feat/module-store`: `iimod` 1.6.0, host generation 7. Waiting for the owner to merge and
 release. The website redesign is live.
 
 Order matters: the merged guides name `iimod install <id>`, so release the CLI right after the merge
@@ -87,7 +87,7 @@ picture list come from `site/src/content/store.json`, which the website uses too
 
 ### Compatibility
 
-`iimod` 1.2.0 through 1.5.1 cannot read a generation 5 bundle and refuse every change (exit 7). That is
+`iimod` 1.2.0 through 1.5.1 cannot read a generation 7 bundle and refuse every change (exit 7). That is
 safer than letting them write the page without its files. The bundle now carries host files by name, so
 a later generation with more files does not break this way again.
 
