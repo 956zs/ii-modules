@@ -296,5 +296,6 @@ mod tests {
             !ghost.exists(),
             "restore of a pre-nonexistent file must delete it"
         );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

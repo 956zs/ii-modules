@@ -63,6 +63,15 @@ pub fn write_stock_tree(ii: &Path) {
     .unwrap();
 }
 
+impl Drop for World {
+    /// A failed test leaves its tree behind to look at.
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
 impl World {
     pub fn new(name: &str) -> World {
         let root = std::env::temp_dir().join(format!("iimp-it-{}-{}", std::process::id(), name));
