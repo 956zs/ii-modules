@@ -94,7 +94,7 @@ iimod install modules/aula_keys/
 | `showStats` | `true` | KPS、最高與總數那一行 |
 | `barShowKps` | `false` | bar 圖示旁顯示目前 KPS |
 | `resetOnSession` | `true` | 每個新 session 歸零計數 |
-| `resetRequest` | `0` | 設定頁「Reset counters now」按鈕遞增它；數值本身無意義 |
+| `resetRequest` | `0` | 設定頁的歸零按鈕遞增它；數值本身無意義 |
 | `hideDelaySecs` | `3` | 離開想要的狀態後再停留的秒數（0–60） |
 | `keepAfterPlay` | `"results"` | `results`：成績畫面開著就一直顯示；`delay`：只停留 `hideDelaySecs` 秒 |
 | `depthHz` | `60` | 傳給 feed 的 `--depth-hz`；`0` 用 feed 預設 |
@@ -102,7 +102,8 @@ iimod install modules/aula_keys/
 | `record` | `true` | 每次 feed 執行都錄成 session 檔（`--record --label=<beatmap>`），供 replay 報告使用 |
 
 設定頁有 osu! standard（`KeyZ,KeyX`）、mania 4K（`KeyD,KeyF,KeyJ,KeyK`）與
-mania 7K（`KeyS,KeyD,KeyF,Space,KeyJ,KeyK,KeyL`）三個快捷按鈕。
+mania 7K（`KeyS,KeyD,KeyF,Space,KeyJ,KeyK,KeyL`）三種預設，
+選「自訂」可輸入其他按鍵。`monitor` 只在接了兩個以上的螢幕時才顯示。
 
 ## 資料與行為
 
