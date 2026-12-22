@@ -435,13 +435,252 @@ fn a_version_too_new_for_another_module_is_said() {
     let out = w.expect(&["update", "base"], 0);
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(
-        said.contains("top needs base ^1, which is 2.0.0 now"),
+        said.contains("top needs base ^1, and this brings 2.0.0"),
         "{said}"
     );
     // Once: it is no news the next time.
     publish(&w, "base", "2.1.0", json!({}));
     let out = w.expect(&["update", "base"], 0);
     assert!(!String::from_utf8_lossy(&out.stderr).contains("top needs"));
+}
+
+// ---- updates that need something -------------------------------------------
+
+/// Offer a module in an index of its own, apart from the catalog's.
+fn offer_elsewhere(w: &World, id: &str, version: &str, extra: Value) -> String {
+    let dir = w.root.join("elsewhere");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut manifest = json!({ "version": version });
+    common::merge_json(&mut manifest, extra);
+    let payload = w.make_module(id, manifest);
+    let package = dir.join(format!("{id}-{version}.iimod"));
+    let origin = format!("file://{}/index.json", dir.display());
+    let to = package.to_str().unwrap();
+    w.expect(
+        &[
+            "pack",
+            payload.to_str().unwrap(),
+            "--out",
+            to,
+            "--origin",
+            &origin,
+        ],
+        0,
+    );
+    let entry = json!({
+        "version": version,
+        "url": package.file_name().unwrap().to_str().unwrap(),
+        "sha256": common::sha256_bytes(&std::fs::read(&package).unwrap()),
+    });
+    let index = json!({ "indexVersion": 1, "modules": { id: entry } });
+    std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
+    to.to_string()
+}
+
+fn versions(w: &World) -> Vec<String> {
+    let mut all: Vec<String> = w.registry()["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| format!("{} {}", m["manifest"]["id"], m["manifest"]["version"]).replace('"', ""))
+        .collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_module_with_its_own_origin_is_not_replaced_from_the_catalog() {
+    let w = World::new("changes-two-origins");
+    let package = offer_elsewhere(&w, "bbb", "1.0.0", json!({}));
+    w.expect(&["install", &package], 0);
+    offer_elsewhere(&w, "bbb", "1.5.0", patching(&[EXTRA]));
+    publish(&w, "bbb", "1.0.0", json!({}));
+    publish(&w, "aaa", "1.0.0", needing("bbb", "*"));
+    w.expect(&["install", "aaa"], 0);
+    publish(&w, "bbb", "2.0.0", json!({}));
+    publish(&w, "aaa", "2.0.0", needing("bbb", "^2"));
+    w.expect(&["search", "--refresh"], 0);
+    let before = everything(&w);
+
+    // Not for the sake of another module, and with every consent.
+    w.expect(&["update", "aaa", "--allow-patches"], 5);
+    assert_eq!(before, everything(&w));
+    publish(&w, "third", "1.0.0", needing("bbb", "^2"));
+    w.expect(&["install", "third", "--refresh", "--allow-patches"], 5);
+    assert_eq!(before, everything(&w));
+
+    for args in [
+        &["--json", "update"][..],
+        &["--json", "update", "--allow-patches-to", ""],
+    ] {
+        let answer = result(&w.expect(args, 9));
+        assert_eq!(answer["data"]["patches"], json!([EXTRA]), "{args:?}");
+        assert_eq!(before, everything(&w), "{args:?}");
+    }
+    // With consent its own update goes in; the other one needs what it cannot
+    // have.
+    let answer = result(&w.expect(&["--json", "update", "--allow-patches"], 5));
+    assert_eq!(answer["data"]["updated"], json!(["bbb"]));
+    assert_eq!(answer["data"]["failed"][0]["id"], "aaa");
+    assert_eq!(versions(&w), ["aaa 1.0.0", "bbb 1.5.0"]);
+}
+
+#[test]
+fn an_update_that_fails_brings_nothing_along() {
+    let w = World::new("changes-failed-along");
+    for (id, extra) in [
+        ("bbb", json!({})),
+        ("aaa", json!({})),
+        ("ccc", needing("bbb", "^1")),
+    ] {
+        publish(&w, id, "1.0.0", extra);
+        w.expect(&["install", id, "--refresh"], 0);
+    }
+    let same = |w: &World| assert_eq!(versions(w), ["aaa 1.0.0", "bbb 1.0.0", "ccc 1.0.0"]);
+
+    // The catalog has the module, but not the version.
+    publish(&w, "bbb", "3.0.0", json!({}));
+    publish(&w, "aaa", "2.0.0", needing("bbb", "^2"));
+    let answer = result(&w.expect(&["--json", "update", "aaa"], 5));
+    assert_eq!(answer["data"]["failed"][0]["id"], "aaa");
+    same(&w);
+
+    // It has the version, but someone else could not go on with it.
+    publish(&w, "aaa", "2.1.0", needing("bbb", "^3"));
+    let answer = result(&w.expect(&["--json", "update", "aaa"], 5));
+    let said = answer["data"]["failed"][0]["message"].as_str().unwrap();
+    assert!(said.contains("ccc needs bbb ^1"), "{said}");
+    same(&w);
+
+    // What it needs is there, but it does not fit this desktop.
+    publish(&w, "fresh", "1.0.0", json!({}));
+    let mut unfit = needing("fresh", "*");
+    unfit["compat"] = json!({ "probes": [
+        { "type": "file-exists", "path": "modules/NotHere.qml", "reason": "needs it" },
+    ]});
+    publish(&w, "aaa", "2.2.0", unfit);
+    let answer = result(&w.expect(&["--json", "update", "aaa"], 4));
+    assert_eq!(answer["data"]["added"], json!([]));
+    same(&w);
+}
+
+#[test]
+fn what_was_released_together_is_found_together() {
+    let w = World::new("changes-stale-catalog");
+    publish(&w, "aaa", "1.0.0", json!({}));
+    w.expect(&["install", "aaa"], 0);
+    // The cached catalog is still fresh and knows neither.
+    publish(&w, "newdep", "1.0.0", json!({}));
+    publish(&w, "aaa", "2.0.0", needing("newdep", "*"));
+    let out = w.expect(&["--json", "update"], 0);
+    assert_eq!(result(&out)["data"]["added"], json!(["newdep"]));
+    assert_eq!(versions(&w), ["aaa 2.0.0", "newdep 1.0.0"]);
+}
+
+#[test]
+fn nothing_comes_along_for_a_module_that_is_gone() {
+    let w = World::new("changes-race-along");
+    publish(&w, "aaa", "1.0.0", json!({}));
+    w.expect(&["install", "aaa"], 0);
+    publish(&w, "newdep", "1.0.0", json!({}));
+    publish(&w, "aaa", "2.0.0", needing("newdep", "*"));
+    let slow = SlowDownload::of(&w, "newdep-1.0.0.iimod");
+    let update = slow.start(&w, &["--json", "update"]);
+    w.expect(&["uninstall", "aaa"], 0);
+    let out = slow.finish(update);
+    let data = result(&out)["data"].clone();
+    assert_eq!((&data["added"], &data["updated"]), (&json!([]), &json!([])));
+    assert_eq!(versions(&w), [""; 0]);
+}
+
+#[test]
+fn a_dead_origin_does_not_count_when_the_catalog_helped() {
+    let w = World::new("changes-dead-origin");
+    publish(&w, "bbb", "1.0.0", json!({}));
+    w.expect(&["install", "bbb"], 0);
+    let package = offer_elsewhere(&w, "aaa", "1.0.0", json!({}));
+    w.expect(&["install", &package], 0);
+    offer_elsewhere(&w, "aaa", "2.0.0", needing("bbb", "^2"));
+    publish(&w, "bbb", "2.0.0", json!({}));
+    std::fs::remove_file(w.root.join("store/index.json")).unwrap();
+    let out = w.expect(&["--json", "update"], 0);
+    let data = result(&out)["data"].clone();
+    assert_eq!(data["updated"], json!(["bbb", "aaa"]));
+    assert_eq!(data["failed"], json!([]));
+}
+
+#[test]
+fn a_module_without_an_origin_says_when_the_network_is_missing() {
+    let w = World::new("changes-no-origin-offline");
+    let folder = w.make_module("alpha", json!({}));
+    w.expect(&["install", folder.to_str().unwrap()], 0);
+    let out = w.expect(&["--json", "update", "alpha"], 1);
+    assert_eq!(result(&out)["kind"], "network");
+}
+
+#[test]
+fn an_install_never_goes_back_to_an_older_version() {
+    let w = World::new("changes-downgrade");
+    publish(&w, "base", "2.0.0", json!({}));
+    w.expect(&["install", "base"], 0);
+    publish(&w, "base", "1.5.0", json!({}));
+    publish(&w, "top", "1.0.0", needing("base", "^1"));
+    let answer = result(&w.expect(&["--json", "install", "top", "--refresh"], 5));
+    let said = answer["message"].as_str().unwrap();
+    assert!(
+        said.contains("top needs base ^1, and 2.0.0 is installed"),
+        "{said}"
+    );
+    assert_eq!(versions(&w), ["base 2.0.0"]);
+}
+
+#[test]
+fn a_plan_that_breaks_half_way_is_taken_back() {
+    let w = World::new("changes-half-way");
+    publish(&w, "old", "1.0.0", patching(&[EXTRA]));
+    w.expect(&["install", "old", "--allow-patches"], 0);
+    publish(&w, "old", "1.1.0", patching(&[EXTRA, NETWORK]));
+    publish(&w, "base", "1.0.0", patching(&[NETWORK]));
+    let mut top = needing("base", "*");
+    top["requires"]["modules"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "old", "versionReq": ">=1.1.0" }));
+    publish(&w, "top", "1.0.0", top);
+    // Nothing can tell beforehand that this one cannot be written.
+    let store = w.root.join("state/store");
+    std::fs::write(store.join("top"), "a file where a folder should go").unwrap();
+    let before = everything(&w);
+    let index = || std::fs::read(w.root.join("shellconfig/modules/index.json")).unwrap();
+    let index_before = index();
+    let out = w.expect(
+        &["--json", "install", "top", "--refresh", "--allow-patches"],
+        1,
+    );
+    assert!(result(&out)["data"].is_null(), "{:?}", result(&out));
+    assert_eq!(before, everything(&w));
+    assert_eq!(index_before, index());
+    w.expect(&["verify"], 0);
+    std::fs::remove_file(store.join("top")).unwrap();
+    w.expect(&["install", "top", "--allow-patches"], 0);
+    w.expect(&["verify"], 0);
+}
+
+#[test]
+fn a_broken_dictionary_stops_a_plan_before_it_starts() {
+    let w = World::new("changes-dictionary");
+    publish(&w, "base", "1.0.0", json!({}));
+    let payload = w.root.join("src/top");
+    w.write_module_dict(&payload, "ja_JP", json!({ "top greeting": "こんにちは" }));
+    publish(&w, "top", "1.0.0", needing("base", "*"));
+    let live = w.root.join("shellconfig/translations");
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::write(live.join("ja_JP.json"), "{ broken").unwrap();
+    let before = w.hash_ii();
+    let out = w.run(&["--json", "install", "top"]);
+    assert!(!out.status.success());
+    assert_eq!(before, w.hash_ii());
+    assert_eq!(state_of(&w, "base"), None);
 }
 
 // ---- at the same time ------------------------------------------------------
@@ -563,6 +802,16 @@ fn a_module_that_does_not_fit_any_more_is_named_and_not_asked_about_again() {
     let issues = result(&w.expect(&["--json", "reapply"], 0))["data"]["issues"].clone();
     assert_eq!(issues[0]["id"], "picky");
     assert_eq!(issues[1]["id"], "above");
+
+    // An update makes it fit: now a reapply has something to do again.
+    publish(&w, "picky", "1.1.0", needing("alpha", "*"));
+    w.expect(&["update", "picky"], 0);
+    let health = result(&w.expect(&["--json", "verify"], 7))["data"].clone();
+    assert_eq!(health["needsReapply"], true);
+    assert_eq!(health["returning"], true);
+    w.expect(&["reapply"], 0);
+    w.expect(&["verify"], 0);
+    assert_eq!(state_of(&w, "above").as_deref(), Some("1.0.0 disabled"));
 
     // The page can still tell real damage.
     std::fs::write(w.ii().join("mod/alpha/bar.qml"), "broken").unwrap();

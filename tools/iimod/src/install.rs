@@ -28,7 +28,6 @@ use crate::store::{self, BackupSet};
 use crate::translations;
 
 const RELOAD_RECONCILE_DELAY_MS: u64 = 1500;
-const BACKUPS_TO_KEEP: usize = 10;
 
 type ModuleDicts = BTreeMap<String, BTreeMap<String, String>>;
 type PatchRecords = BTreeMap<String, Vec<PatchInstance>>;
@@ -78,11 +77,11 @@ impl Consent {
 
 /// `open`: module id → stock files without consent. The files are also the
 /// result's data, so the store page can ask about exactly these.
-pub(crate) fn require_consent(open: &BTreeMap<String, Vec<String>>) -> Result<()> {
-    if open.values().all(Vec::is_empty) {
+pub(crate) fn require_consent(open: &[(String, Vec<String>)]) -> Result<()> {
+    let files: BTreeSet<&String> = open.iter().flat_map(|(_, files)| files).collect();
+    if files.is_empty() {
         return Ok(());
     }
-    let files: BTreeSet<&String> = open.values().flatten().collect();
     events::set_data(serde_json::json!({ "patches": files }));
     let lines: Vec<String> = open
         .iter()
@@ -216,7 +215,7 @@ fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
                     .open_questions(entry.patches.iter(), registry.get(&entry.id));
                 (entry.id.clone(), open)
             })
-            .collect(),
+            .collect::<Vec<_>>(),
     )?;
     let missing: Vec<String> = plan
         .iter()
@@ -251,14 +250,20 @@ fn install_from_catalog(id: &str, opts: &InstallOpts) -> Result<()> {
             },
             expects: if reinstall {
                 batch::Expects::Anything
-            } else {
+            } else if entry.id == id {
                 batch::Expects::OlderThan(entry.version.clone())
+            } else {
+                batch::Expects::Exactly(registry.version(&entry.id))
+            },
+            needed_by: if entry.id == id {
+                Vec::new()
+            } else {
+                vec![id.to_string()]
             },
         });
     }
-    let outcome = batch::run(items, batch::OnFailure::Stop)?;
-    outcome.report();
-    outcome.into_result()
+    batch::run(items, batch::OnFailure::Stop)?.report();
+    Ok(())
 }
 
 /// Download a package, and default the update origin to the sibling
@@ -288,15 +293,28 @@ fn install_url(url: &str, opts: &InstallOpts) -> Result<()> {
     batch::install_one(&file, &opts)
 }
 
-/// Install a package that has been read, checked and agreed to.
+/// A finished install that can still be taken back.
+pub(crate) struct Installed {
+    prepared: PreparedInstall,
+    backups: BackupSet,
+}
+
+impl Installed {
+    pub(crate) fn undo(&self) {
+        rollback_install(&self.prepared, &self.backups);
+    }
+}
+
+/// Install a package that has been read, checked and agreed to. None when it
+/// is there already.
 pub(crate) fn install_candidate(
     candidate: InstallCandidate,
     opts: &InstallOpts,
     mutation: &MutationContext,
-) -> Result<()> {
+) -> Result<Option<Installed>> {
     let Some(mut prepared) = prepare_install(candidate, opts, registry::load()?, mutation.host())?
     else {
-        return Ok(());
+        return Ok(None);
     };
     events::stage(&prepared.candidate.manifest.id, "install");
     prepared.next.host_version = Some(hostpatch::HOST_VERSION.to_string());
@@ -309,7 +327,7 @@ pub(crate) fn install_candidate(
         rollback_install(&prepared, &backups);
         return Err(e);
     }
-    Ok(())
+    Ok(Some(Installed { prepared, backups }))
 }
 
 pub(crate) fn reject_wiped_tree(registry: &Registry) -> Result<()> {
@@ -336,6 +354,8 @@ pub(crate) fn rehearse(
     let next = registry_with_candidate(registry, candidate, None, opts.no_enable)?;
     let targets = all_stock_targets(host, &next, Some(registry));
     dry_run_stock_composition(host, &next, &targets)?;
+    let dicts = translations::load_module_dicts(&candidate.payload.dir)?;
+    translations::validate_live_locales(dicts.into_keys())?;
     Ok(Some(next))
 }
 
@@ -645,7 +665,6 @@ fn rollback_install(prepared: &PreparedInstall, backups: &BackupSet) {
 fn commit_install(prepared: &PreparedInstall) -> Result<()> {
     registry::save(&prepared.next)?;
     project_new_state(&prepared.next)?;
-    store::prune_backups(BACKUPS_TO_KEEP)?;
     print_install_result(prepared);
     Ok(())
 }

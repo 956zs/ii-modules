@@ -9,13 +9,14 @@ use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, HostBundle, MutationMode};
 use crate::ops::{
-    all_stock_targets, module_import_ids, project_enabled, recompose_all, write_index_projection,
+    all_stock_targets, full_patch_set, module_import_ids, project_enabled, recompose_all,
+    write_index_projection,
 };
 use crate::patch;
 use crate::paths;
 use crate::probe;
 use crate::qs;
-use crate::registry::{self, ModuleState, Registry};
+use crate::registry::{self, InstalledModule, ModuleState, Registry};
 use crate::store::{self, BackupSet};
 use crate::translations;
 
@@ -382,6 +383,38 @@ fn restore_surviving_payloads(
         replace_module_dir(id, &src)?;
     }
     Ok(())
+}
+
+/// Whether a reapply would bring back a module that an earlier one left out:
+/// an update of it, or of the module it waits for, can have made it fit.
+pub(crate) fn would_bring_back(host: &HostBundle, registry: &Registry) -> bool {
+    let mut still_out: Vec<&str> = Vec::new();
+    for id in registry.topological_order().unwrap_or_default() {
+        let Some(module) = registry.get(&id).filter(|m| is_incompatible(m.state)) else {
+            continue;
+        };
+        let mut needs = module.manifest.requires.modules.iter();
+        if !needs.any(|need| still_out.contains(&need.id.as_str())) && fits(host, registry, module)
+        {
+            return true;
+        }
+        still_out.push(&module.manifest.id);
+    }
+    false
+}
+
+fn fits(host: &HostBundle, registry: &Registry, module: &InstalledModule) -> bool {
+    let ii = paths::ii_root();
+    let id = &module.manifest.id;
+    let composes = |(rel, own): (&String, &Vec<patch::PatchInstance>)| {
+        let mut set = full_patch_set(host, registry, rel, Some(id));
+        set.extend(own.iter().cloned());
+        std::fs::read_to_string(ii.join(rel))
+            .is_ok_and(|current| patch::recompose(&current, &set).is_ok())
+    };
+    store::store_path(id, &module.manifest.version).exists()
+        && probe::evaluate(&ii, &module.manifest.compat.probes).is_empty()
+        && module.patch_records.iter().all(composes)
 }
 
 fn is_incompatible(state: ModuleState) -> bool {

@@ -302,6 +302,14 @@ impl Catalog {
         self.modules.iter().find(|entry| entry.id == id)
     }
 
+    /// Whether the installed module gets its updates from another index.
+    pub fn is_from_elsewhere(&self, registry: &Registry, id: &str) -> bool {
+        registry
+            .get(id)
+            .and_then(|module| module.origin.as_ref())
+            .is_some_and(|origin| *origin != self.index_url)
+    }
+
     /// `id` and every module it needs that is missing or too old, in install
     /// order.
     pub fn install_plan(&self, id: &str, registry: &Registry) -> Result<Vec<&Entry>> {
@@ -347,11 +355,25 @@ impl Catalog {
                     format!("catalog: {id} needs {}: {e}", need.id),
                 )
             })?;
-            let installed = registry
-                .get(&need.id)
-                .and_then(|module| module.manifest.semver().ok());
-            if installed.is_some_and(|version| wanted.matches(&version)) {
+            let installed = registry.version(&need.id);
+            if installed
+                .as_ref()
+                .is_some_and(|version| wanted.matches(version))
+            {
                 continue;
+            }
+            if let (Some(installed), Some(offered)) = (&installed, self.get(&need.id)) {
+                // Neither back to an older version nor over to another
+                // publisher behind someone's back.
+                if *installed > offered.version || self.is_from_elsewhere(registry, &need.id) {
+                    return Err(bail(
+                        exit::DEPENDENCY,
+                        format!(
+                            "{id} needs {} {}, and {installed} is installed",
+                            need.id, need.version_req
+                        ),
+                    ));
+                }
             }
             self.collect_plan(&need.id, registry, plan, path)?;
             let offered = &self.get(&need.id).expect("planned above").version;
@@ -778,8 +800,21 @@ mod tests {
                 .collect()
         };
         assert_eq!(ids(&Registry::default()), ["base", "top"]);
-        assert_eq!(ids(&installed("base", "1.0.0")), ["base", "top"]);
+        let mut ours = installed("base", "1.0.0");
+        ours.modules[0].origin = Some(catalog.index_url.clone());
+        assert_eq!(ids(&ours), ["base", "top"]);
+        ours.modules[0].origin = None;
+        assert_eq!(ids(&ours), ["base", "top"]);
         assert_eq!(ids(&installed("base", "1.1.0")), ["top"]);
+
+        // Someone else's module, or a newer one that does not do.
+        let refused = |registry: &Registry| catalog.install_plan("top", registry).unwrap_err();
+        assert_eq!(
+            exit::code_of(&refused(&installed("base", "1.0.0"))),
+            exit::DEPENDENCY
+        );
+        ours.modules[0].manifest.version = "1.3.0-rc.1".into();
+        assert_eq!(exit::code_of(&refused(&ours)), exit::DEPENDENCY);
     }
 
     #[test]

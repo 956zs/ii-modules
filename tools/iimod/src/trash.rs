@@ -136,13 +136,14 @@ pub fn cmd_restore(wanted: &[String]) -> Result<()> {
                 restoring: true,
                 ..Default::default()
             },
-            expects: batch::Expects::Absent,
+            expects: batch::Expects::Exactly(None),
+            needed_by: Vec::new(),
         });
     }
     let outcome = batch::run(items, batch::OnFailure::Stop)?;
     outcome.added.iter().for_each(|id| discard(id));
     outcome.report();
-    outcome.into_result()
+    Ok(())
 }
 
 #[cfg(test)]

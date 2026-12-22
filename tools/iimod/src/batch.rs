@@ -5,7 +5,6 @@
 //! first of them changes anything, a module goes in after the ones it needs,
 //! and the shell reloads once.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -14,10 +13,13 @@ use serde_json::json;
 
 use crate::events;
 use crate::exit::{self, bail};
-use crate::hoststate::{self, MutationMode};
+use crate::hoststate::{self, HostBundle, MutationMode};
 use crate::install::{self, InstallCandidate, InstallOpts};
 use crate::manifest::ModuleReq;
 use crate::registry::{self, Registry};
+use crate::store;
+
+const BACKUPS_TO_KEEP: usize = 10;
 
 pub(crate) struct Item {
     /// What the package must contain; None for a file or folder someone named.
@@ -25,15 +27,18 @@ pub(crate) struct Item {
     pub source: PathBuf,
     pub opts: InstallOpts,
     pub expects: Expects,
+    /// The modules this one only comes along for. Without them it stays out,
+    /// and it may not break a module that is not part of this.
+    pub needed_by: Vec<String>,
 }
 
 /// The installed version an item was planned for. Checked once nobody else can
 /// change it: things may have moved on while the package was downloading.
 pub(crate) enum Expects {
     Anything,
-    Absent,
-    Exactly(Version),
-    /// Absent counts as older.
+    /// None: not installed.
+    Exactly(Option<Version>),
+    /// Not installed counts as older.
     OlderThan(Version),
 }
 
@@ -41,8 +46,7 @@ impl Expects {
     fn hold(&self, installed: Option<&Version>) -> bool {
         match self {
             Expects::Anything => true,
-            Expects::Absent => installed.is_none(),
-            Expects::Exactly(version) => installed == Some(version),
+            Expects::Exactly(version) => installed == version.as_ref(),
             Expects::OlderThan(version) => installed.is_none_or(|now| now < version),
         }
     }
@@ -50,7 +54,8 @@ impl Expects {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OnFailure {
-    /// The items need each other: all of them or none.
+    /// The items need each other: all of them or none. Every failure is an
+    /// error, and nothing has changed then.
     Stop,
     /// One bad package must not hold up the others.
     Continue,
@@ -61,6 +66,7 @@ pub(crate) struct Outcome {
     /// Modules that were not there before, in install order.
     pub added: Vec<String>,
     pub updated: Vec<String>,
+    /// Only with `OnFailure::Continue`.
     pub failed: Vec<(String, anyhow::Error)>,
 }
 
@@ -68,9 +74,17 @@ impl Outcome {
     pub fn report(&self) {
         events::set_data(json!({ "added": self.added, "updated": self.updated }));
     }
+}
 
-    pub fn into_result(self) -> Result<()> {
-        self.failed.into_iter().next().map_or(Ok(()), |f| Err(f.1))
+struct Package {
+    candidate: InstallCandidate,
+    opts: InstallOpts,
+    needed_by: Vec<String>,
+}
+
+impl Package {
+    fn id(&self) -> &str {
+        &self.candidate.manifest.id
     }
 }
 
@@ -81,21 +95,70 @@ pub(crate) fn install_one(source: &Path, opts: &InstallOpts) -> Result<()> {
         source: source.to_path_buf(),
         opts: opts.clone(),
         expects: Expects::Anything,
+        needed_by: Vec::new(),
     };
-    let outcome = run(vec![item], OnFailure::Stop)?;
-    outcome.report();
-    outcome.into_result()
+    run(vec![item], OnFailure::Stop)?.report();
+    Ok(())
 }
 
-/// An error means that nothing was changed. What went wrong after that is in
-/// the outcome.
+/// An error means that nothing has changed.
 pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
     let mutation = hoststate::mutation_preflight(MutationMode::Normal)?;
     let before = registry::load()?;
     install::reject_wiped_tree(&before)?;
     let mut outcome = Outcome::default();
 
-    let mut read: Vec<(InstallCandidate, InstallOpts)> = Vec::new();
+    let packages = read_all(items, &before, on_failure, &mut outcome)?;
+    let packages = settle(
+        needed_first(packages),
+        &before,
+        mutation.host(),
+        on_failure,
+        &mut outcome,
+    )?;
+    install::require_consent(&open_questions(&packages, &before))?;
+
+    let mut done = Vec::new();
+    for package in packages {
+        let id = package.id().to_string();
+        match install::install_candidate(package.candidate, &package.opts, &mutation) {
+            Ok(Some(installed)) => {
+                if before.get(&id).is_some() {
+                    outcome.updated.push(id);
+                } else {
+                    outcome.added.push(id);
+                }
+                if on_failure == OnFailure::Stop {
+                    done.push(installed);
+                }
+            }
+            Ok(None) => {}
+            Err(error) if on_failure == OnFailure::Continue => outcome.failed.push((id, error)),
+            Err(error) => {
+                done.iter().rev().for_each(install::Installed::undo);
+                return Err(error);
+            }
+        }
+    }
+    // Not between the installs: undoing them needs their backups.
+    store::prune_backups(BACKUPS_TO_KEEP)?;
+    if !outcome.added.is_empty() || !outcome.updated.is_empty() {
+        let after = registry::load()?;
+        for unmet in newly_unmet(&before, &after) {
+            eprintln!("warning: {}", unmet.text);
+        }
+        install::reload_and_reconcile(&after)?;
+    }
+    Ok(outcome)
+}
+
+fn read_all(
+    items: Vec<Item>,
+    before: &Registry,
+    on_failure: OnFailure,
+    outcome: &mut Outcome,
+) -> Result<Vec<Package>> {
+    let mut packages: Vec<Package> = Vec::new();
     for item in items {
         let installed = item.id.as_ref().and_then(|id| before.get(id));
         let version = installed.and_then(|module| module.manifest.semver().ok());
@@ -107,52 +170,24 @@ pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
             continue;
         }
         match read_package(&item) {
-            Ok(candidate) => read.push((candidate, item.opts)),
+            Ok(candidate) if packages.iter().any(|p| p.id() == candidate.manifest.id) => {
+                return Err(bail(
+                    exit::INTERNAL,
+                    format!("{} is planned twice", candidate.manifest.id),
+                ));
+            }
+            Ok(candidate) => packages.push(Package {
+                candidate,
+                opts: item.opts,
+                needed_by: item.needed_by,
+            }),
             Err(error) if on_failure == OnFailure::Continue => {
                 outcome.failed.push((item.id.unwrap_or_default(), error));
             }
             Err(error) => return Err(error),
         }
     }
-
-    let mut after = before.clone();
-    let mut ready = Vec::new();
-    for (candidate, opts) in needed_first(read) {
-        match install::rehearse(&candidate, &opts, &after, mutation.host()) {
-            Ok(Some(next)) => {
-                after = next;
-                ready.push((candidate, opts));
-            }
-            Ok(None) => {}
-            Err(error) if on_failure == OnFailure::Continue => {
-                outcome.failed.push((candidate.manifest.id, error));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    install::require_consent(&open_questions(&ready, &before))?;
-
-    for (candidate, opts) in ready {
-        let id = candidate.manifest.id.clone();
-        match install::install_candidate(candidate, &opts, &mutation) {
-            Ok(()) if before.get(&id).is_some() => outcome.updated.push(id),
-            Ok(()) => outcome.added.push(id),
-            Err(error) => {
-                outcome.failed.push((id, error));
-                if on_failure == OnFailure::Stop {
-                    break;
-                }
-            }
-        }
-    }
-    if !outcome.added.is_empty() || !outcome.updated.is_empty() {
-        let registry = registry::load()?;
-        for line in newly_unmet(&before, &registry) {
-            eprintln!("warning: {line}");
-        }
-        install::reload_and_reconcile(&registry)?;
-    }
-    Ok(outcome)
+    Ok(packages)
 }
 
 fn read_package(item: &Item) -> Result<InstallCandidate> {
@@ -170,18 +205,16 @@ fn read_package(item: &Item) -> Result<InstallCandidate> {
 }
 
 /// A cycle keeps its order; the dependency check then says what is wrong.
-fn needed_first(
-    mut waiting: Vec<(InstallCandidate, InstallOpts)>,
-) -> Vec<(InstallCandidate, InstallOpts)> {
+fn needed_first(mut waiting: Vec<Package>) -> Vec<Package> {
     let mut sorted = Vec::new();
     while !waiting.is_empty() {
         let next = waiting
             .iter()
-            .position(|(candidate, _)| {
-                let needs = &candidate.manifest.requires.modules;
+            .position(|package| {
+                let needs = &package.candidate.manifest.requires.modules;
                 !waiting
                     .iter()
-                    .any(|(other, _)| needs.iter().any(|need| need.id == other.manifest.id))
+                    .any(|other| needs.iter().any(|need| need.id == other.id()))
             })
             .unwrap_or(0);
         sorted.push(waiting.remove(next));
@@ -189,18 +222,75 @@ fn needed_first(
     sorted
 }
 
-fn open_questions(
-    ready: &[(InstallCandidate, InstallOpts)],
+/// Try the packages out in order until all that are left can go in together.
+/// Taking one out can take the ground from under another, so it starts over.
+fn settle(
+    mut packages: Vec<Package>,
     before: &Registry,
-) -> BTreeMap<String, Vec<String>> {
-    ready
+    host: &HostBundle,
+    on_failure: OnFailure,
+    outcome: &mut Outcome,
+) -> Result<Vec<Package>> {
+    loop {
+        drop_unneeded(&mut packages);
+        match rehearse(&packages, before, host) {
+            Ok(()) => return Ok(packages),
+            Err((_, error)) if on_failure == OnFailure::Stop => return Err(error),
+            Err((index, error)) => {
+                let package = packages.remove(index);
+                outcome
+                    .failed
+                    .push((package.candidate.manifest.id.clone(), error));
+            }
+        }
+    }
+}
+
+fn drop_unneeded(packages: &mut Vec<Package>) {
+    loop {
+        let ids: Vec<String> = packages.iter().map(|p| p.id().to_string()).collect();
+        packages
+            .retain(|p| p.needed_by.is_empty() || p.needed_by.iter().any(|id| ids.contains(id)));
+        if packages.len() == ids.len() {
+            return;
+        }
+    }
+}
+
+/// The index of the first package that cannot go in, and why.
+fn rehearse(
+    packages: &[Package],
+    before: &Registry,
+    host: &HostBundle,
+) -> std::result::Result<(), (usize, anyhow::Error)> {
+    let mut after = before.clone();
+    for (index, package) in packages.iter().enumerate() {
+        match install::rehearse(&package.candidate, &package.opts, &after, host) {
+            Ok(Some(next)) => after = next,
+            Ok(None) => {}
+            Err(error) => return Err((index, error)),
+        }
+    }
+    for unmet in newly_unmet(before, &after) {
+        let culprit = packages
+            .iter()
+            .position(|p| !p.needed_by.is_empty() && p.id() == unmet.need);
+        if let Some(index) = culprit {
+            return Err((index, bail(exit::DEPENDENCY, unmet.text)));
+        }
+    }
+    Ok(())
+}
+
+fn open_questions(packages: &[Package], before: &Registry) -> Vec<(String, Vec<String>)> {
+    packages
         .iter()
-        .map(|(candidate, opts)| {
-            let id = &candidate.manifest.id;
-            let open = opts
-                .consent
-                .open_questions(candidate.patch_records.keys(), before.get(id));
-            (id.clone(), open)
+        .map(|package| {
+            let open = package.opts.consent.open_questions(
+                package.candidate.patch_records.keys(),
+                before.get(package.id()),
+            );
+            (package.id().to_string(), open)
         })
         .collect()
 }
@@ -209,15 +299,20 @@ pub(crate) fn meets(need: &ModuleReq, version: &Version) -> bool {
     semver::VersionReq::parse(&need.version_req).is_ok_and(|wanted| wanted.matches(version))
 }
 
-/// Modules whose requirement held before and no longer does: a new version of
-/// one module can be too new for another.
-fn newly_unmet(before: &Registry, after: &Registry) -> Vec<String> {
+struct Unmet {
+    need: String,
+    text: String,
+}
+
+/// Requirements that held before and no longer do: a new version of one module
+/// can be too new for another.
+fn newly_unmet(before: &Registry, after: &Registry) -> Vec<Unmet> {
     let version = |registry: &Registry, id: &str| {
         registry
             .get(id)
             .and_then(|module| module.manifest.semver().ok())
     };
-    let mut lines = Vec::new();
+    let mut found = Vec::new();
     for module in &after.modules {
         for need in &module.manifest.requires.modules {
             let Some(now) = version(after, &need.id) else {
@@ -225,12 +320,15 @@ fn newly_unmet(before: &Registry, after: &Registry) -> Vec<String> {
             };
             let held = version(before, &need.id).is_some_and(|then| meets(need, &then));
             if held && !meets(need, &now) {
-                lines.push(format!(
-                    "{} needs {} {}, which is {now} now",
-                    module.manifest.id, need.id, need.version_req
-                ));
+                found.push(Unmet {
+                    need: need.id.clone(),
+                    text: format!(
+                        "{} needs {} {}, and this brings {now}",
+                        module.manifest.id, need.id, need.version_req
+                    ),
+                });
             }
         }
     }
-    lines
+    found
 }

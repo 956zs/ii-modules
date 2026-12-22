@@ -12,6 +12,7 @@ use crate::hoststate::{self, HostBundle};
 use crate::ops::{full_patch_set, leftover_patches, module_import_ids, wipe_banner, Leftover};
 use crate::patch;
 use crate::paths;
+use crate::recovery;
 use crate::registry::{self, InstalledModule, ModuleState, Registry};
 use crate::store;
 
@@ -23,6 +24,8 @@ pub(crate) struct Health {
     wiped: bool,
     /// Module id → state.
     modules: Vec<(String, &'static str)>,
+    /// A module that was left out would fit now.
+    returning: bool,
     leftovers: Vec<Leftover>,
     host: &'static str,
 }
@@ -36,21 +39,26 @@ impl Health {
     }
 
     /// Whether `iimod reapply` has something to put right. Nothing installed
-    /// means nothing to put back, and it cannot help a module this shell
-    /// version has no place for.
+    /// means nothing to put back, and it cannot help a module that still does
+    /// not fit.
     pub(crate) fn needs_reapply(&self) -> bool {
         let damaged = self
             .modules
             .iter()
             .any(|(_, state)| *state != "intact" && !LEFT_OUT.contains(state));
         !self.modules.is_empty()
-            && (self.wiped || damaged || !self.leftovers.is_empty() || self.host != "intact")
+            && (self.wiped
+                || damaged
+                || self.returning
+                || !self.leftovers.is_empty()
+                || self.host != "intact")
     }
 
     fn to_json(&self) -> serde_json::Value {
         json!({
             "wiped": self.wiped,
             "needsReapply": self.needs_reapply(),
+            "returning": self.returning,
             "host": self.host,
             "modules": self.modules.iter()
                 .map(|(id, state)| json!({ "id": id, "state": state }))
@@ -72,6 +80,7 @@ pub(crate) fn check() -> Result<Health> {
                 .iter()
                 .map(|module| (module.manifest.id.clone(), "wiped"))
                 .collect(),
+            returning: false,
             leftovers: Vec::new(),
             host: "wiped",
         });
@@ -91,6 +100,9 @@ pub(crate) fn check() -> Result<Health> {
     Ok(Health {
         wiped: false,
         modules,
+        returning: host
+            .as_ref()
+            .is_some_and(|host| recovery::would_bring_back(host, &registry)),
         leftovers: leftover_patches(&registry),
         host: host_state(&registry, host.as_ref()),
     })

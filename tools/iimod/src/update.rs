@@ -212,6 +212,8 @@ pub fn cmd_update(opts: &UpdateOpts) -> Result<()> {
         let items = download(&candidates, &reg, &mut catalog, opts, tmp, &mut failed);
         outcome = batch::run(items, OnFailure::Continue)?;
         failed.append(&mut outcome.failed);
+        // Its own origin failed, and it came along from the catalog.
+        failed.retain(|(id, _)| !outcome.updated.contains(id));
     }
 
     events::set_data(json!({
@@ -293,26 +295,42 @@ fn from_index(
     }))
 }
 
-/// The catalog, downloaded only when an update needs it.
+/// The catalog, read only when an update needs it.
 #[derive(Default)]
-struct LazyCatalog(Option<Result<Catalog>>);
+struct LazyCatalog {
+    loaded: Option<Result<Catalog>>,
+    refreshed: bool,
+}
 
 impl LazyCatalog {
     fn get(&mut self) -> Result<&Catalog> {
-        self.0
+        self.loaded
             .get_or_insert_with(|| catalog::load(false))
             .as_ref()
             .map_err(exit::again)
+    }
+
+    /// Look on the server once instead of trusting the cached copy. False when
+    /// that brings nothing new.
+    fn refresh(&mut self) -> bool {
+        if self.refreshed {
+            return false;
+        }
+        self.refreshed = true;
+        match catalog::load(true) {
+            Ok(catalog) => {
+                self.loaded = Some(Ok(catalog));
+                true
+            }
+            Err(_) => false,
+        }
     }
 }
 
 fn from_catalog(module: &InstalledModule, catalog: &mut LazyCatalog) -> Result<Option<Candidate>> {
     let id = &module.manifest.id;
-    let known = catalog
-        .get()
-        .ok()
-        .and_then(|catalog| Some((catalog.get(id)?, &catalog.index_url)));
-    let Some((entry, index_url)) = known else {
+    let catalog = catalog.get()?;
+    let Some(entry) = catalog.get(id) else {
         return Err(bail(
             exit::USAGE,
             format!("{id} has no recorded origin; reinstall with --origin <index-url>"),
@@ -326,7 +344,7 @@ fn from_catalog(module: &InstalledModule, catalog: &mut LazyCatalog) -> Result<O
         package_url: entry.url.clone(),
         sha256: entry.sha256.clone(),
         tier_b: module.manifest.is_tier_b(),
-        new_origin: Some(index_url.clone()),
+        new_origin: Some(catalog.index_url.clone()),
     }))
 }
 
@@ -346,67 +364,144 @@ fn download(
         origin,
         ..Default::default()
     };
-    let mut items = Vec::new();
-    let mut needs: Vec<ModuleReq> = Vec::new();
-    // What will be there afterwards.
-    let mut versions: BTreeMap<String, semver::Version> = reg
-        .modules
-        .iter()
-        .filter_map(|m| Some((m.manifest.id.clone(), m.manifest.semver().ok()?)))
-        .collect();
+    let mut fetched = Vec::new();
     for c in candidates {
         events::stage(&c.id, "download");
-        let fetched = fetch_package(c, tmp, opts.max_size)
+        let package = fetch_package(c, tmp, opts.max_size)
             .and_then(|file| Ok((ops::read_needs(&file, opts.max_size)?, file)));
-        match fetched {
-            Ok((wanted, file)) => {
-                versions.insert(c.id.clone(), c.available.clone());
-                needs.extend(wanted);
-                items.push(Item {
-                    id: Some(c.id.clone()),
-                    source: file,
-                    opts: install_opts(c.new_origin.clone()),
-                    // Removed or updated by someone else: not ours any more.
-                    expects: Expects::Exactly(c.installed.clone()),
-                });
-            }
+        match package {
+            Ok((needs, file)) => fetched.push((c, needs, file)),
             Err(error) => failed.push((c.id.clone(), error)),
         }
     }
-    for need in needs {
-        let covered = |versions: &BTreeMap<String, semver::Version>| {
-            versions
-                .get(&need.id)
-                .is_some_and(|version| batch::meets(&need, version))
-        };
-        // Not in the catalog either: the module that needs it says so.
-        if covered(&versions) {
-            continue;
+
+    let mut plan = Along::new(reg, fetched.iter().map(|(c, _, _)| *c));
+    let mut items = Vec::new();
+    for (c, needs, file) in fetched {
+        let mut covered = plan.with(&c.id, &needs, catalog);
+        if covered.is_err() && catalog.refresh() {
+            covered = plan.with(&c.id, &needs, catalog);
         }
-        let Ok(catalog) = catalog.get() else { continue };
-        let Ok(plan) = catalog.install_plan(&need.id, reg) else {
-            continue;
-        };
-        for entry in plan {
-            if versions.get(&entry.id) >= Some(&entry.version) {
+        match covered {
+            Ok(next) => plan = next,
+            Err(error) => {
+                failed.push((c.id.clone(), error));
                 continue;
             }
-            events::stage(&entry.id, "download");
-            match catalog::fetch_package(entry, tmp, opts.max_size) {
-                Ok(file) => {
-                    versions.insert(entry.id.clone(), entry.version.clone());
-                    items.push(Item {
-                        id: Some(entry.id.clone()),
-                        source: file,
-                        opts: install_opts(Some(catalog.index_url.clone())),
-                        expects: Expects::OlderThan(entry.version.clone()),
-                    });
-                }
-                Err(error) => failed.push((entry.id.clone(), error)),
-            }
+        }
+        items.push(Item {
+            id: Some(c.id.clone()),
+            source: file,
+            opts: install_opts(c.new_origin.clone()),
+            // Removed or updated by someone else: not ours any more.
+            expects: Expects::Exactly(Some(c.installed.clone())),
+            needed_by: Vec::new(),
+        });
+    }
+    for extra in plan.extras {
+        let id = &extra.entry.id;
+        events::stage(id, "download");
+        match catalog::fetch_package(&extra.entry, tmp, opts.max_size) {
+            Ok(file) => items.push(Item {
+                id: Some(id.clone()),
+                source: file,
+                opts: install_opts(Some(extra.index_url)),
+                expects: Expects::Exactly(reg.version(id)),
+                needed_by: extra.needed_by,
+            }),
+            Err(error) => failed.push((id.clone(), error)),
         }
     }
     items
+}
+
+/// A module that comes along because an update needs it.
+#[derive(Clone)]
+struct Extra {
+    entry: catalog::Entry,
+    index_url: String,
+    needed_by: Vec<String>,
+}
+
+/// What the updates bring with them.
+#[derive(Clone)]
+struct Along<'a> {
+    reg: &'a Registry,
+    updating: Vec<&'a str>,
+    /// What will be there afterwards.
+    versions: BTreeMap<String, semver::Version>,
+    extras: Vec<Extra>,
+}
+
+impl<'a> Along<'a> {
+    fn new(reg: &'a Registry, updates: impl Iterator<Item = &'a Candidate>) -> Along<'a> {
+        let mut along = Along {
+            reg,
+            updating: Vec::new(),
+            versions: reg
+                .modules
+                .iter()
+                .filter_map(|m| Some((m.manifest.id.clone(), m.manifest.semver().ok()?)))
+                .collect(),
+            extras: Vec::new(),
+        };
+        for c in updates {
+            along.updating.push(&c.id);
+            along.versions.insert(c.id.clone(), c.available.clone());
+        }
+        along
+    }
+
+    /// The same with everything `who` needs, or why that is not possible.
+    fn with(&self, who: &str, needs: &[ModuleReq], catalog: &mut LazyCatalog) -> Result<Along<'a>> {
+        let mut next = self.clone();
+        next.cover(who, needs, catalog)?;
+        Ok(next)
+    }
+
+    fn cover(&mut self, who: &str, needs: &[ModuleReq], catalog: &mut LazyCatalog) -> Result<()> {
+        for need in needs {
+            let there = self.versions.get(&need.id);
+            if there.is_some_and(|version| batch::meets(need, version)) {
+                if let Some(extra) = self.extras.iter_mut().find(|e| e.entry.id == need.id) {
+                    extra.needed_by.push(who.to_string());
+                }
+                continue;
+            }
+            let missing = || {
+                let now = there.map_or("not installed".to_string(), |v| format!("at {v}"));
+                bail(
+                    exit::DEPENDENCY,
+                    format!(
+                        "{who} needs {} {}, which is {now}",
+                        need.id, need.version_req
+                    ),
+                )
+            };
+            // An update of its own decides its version, not this one.
+            if self.updating.contains(&need.id.as_str()) {
+                return Err(missing());
+            }
+            let catalog_now = catalog.get()?;
+            let index_url = catalog_now.index_url.clone();
+            let elsewhere = catalog_now.is_from_elsewhere(self.reg, &need.id);
+            let entry = catalog_now
+                .get(&need.id)
+                .filter(|entry| batch::meets(need, &entry.version))
+                .filter(|entry| !elsewhere && there.is_none_or(|now| entry.version > *now))
+                .cloned()
+                .ok_or_else(missing)?;
+            self.versions.insert(need.id.clone(), entry.version.clone());
+            let further = entry.requires.modules.clone();
+            self.extras.push(Extra {
+                entry,
+                index_url,
+                needed_by: vec![who.to_string()],
+            });
+            self.cover(&need.id, &further, catalog)?;
+        }
+        Ok(())
+    }
 }
 
 fn fetch_package(candidate: &Candidate, tmp: &Path, max_size: u64) -> Result<PathBuf> {

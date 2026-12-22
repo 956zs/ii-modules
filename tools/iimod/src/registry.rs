@@ -71,6 +71,11 @@ impl Registry {
         self.modules.iter().find(|m| m.manifest.id == id)
     }
 
+    pub fn version(&self, id: &str) -> Option<semver::Version> {
+        self.get(id)
+            .and_then(|module| module.manifest.semver().ok())
+    }
+
     pub fn get_mut(&mut self, id: &str) -> Option<&mut InstalledModule> {
         self.modules.iter_mut().find(|m| m.manifest.id == id)
     }
