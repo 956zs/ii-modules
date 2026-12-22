@@ -21,8 +21,10 @@ async function load(path, names, globals = {}) {
   return context.loaded
 }
 
+const store = JSON.parse(await readFile(new URL('src/content/store.json', site), 'utf8'))
+
 const loadContent = () =>
-  load('src/content/modules.ts', ['MODULE_CONTENT', 'CATEGORIES', 'moduleContent', 'sortModules'], { previews })
+  load('src/content/modules.ts', ['MODULE_CONTENT', 'CATEGORIES', 'moduleContent', 'sortModules'], { previews, store })
 
 test('module links round-trip and reject anything that is not a module id', async () => {
   const { moduleHref, moduleAnchor, moduleIdFromHash } = await load('src/lib/module-route.ts', [
@@ -56,14 +58,15 @@ test('moduleContent ignores names inherited from Object', async () => {
   assert.equal(moduleContent('missing'), undefined)
 })
 
-test('store copy covers exactly the first-party modules, in both languages', async () => {
+test('store copy covers exactly the first-party modules, in every language', async () => {
   const { MODULE_CONTENT, CATEGORIES } = await loadContent()
   const catalog = await loadModuleCatalog()
   assert.deepEqual(Object.keys(MODULE_CONTENT).sort(), Array.from(catalog, (module) => module.id).sort())
   for (const [id, content] of Object.entries(MODULE_CONTENT)) {
     assert.ok(CATEGORIES.includes(content.category), id)
+    assert.match(content.icon, /^[a-z0-9_]+$/, id)
     for (const field of ['about', 'where']) {
-      for (const locale of ['zh_TW', 'en_US']) assert.ok(content[field][locale].trim(), `${id}.${field}.${locale}`)
+      for (const locale of ['zh_TW', 'zh_CN', 'en_US']) assert.ok(content[field][locale].trim(), `${id}.${field}.${locale}`)
     }
   }
 })

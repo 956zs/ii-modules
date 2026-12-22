@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Shot } from '@/components/picture'
 import { Phrases } from '@/components/phrases'
-import { CATEGORIES, moduleContent, type Category } from '@/content/modules'
+import { CATEGORIES, CATEGORY_NAMES, moduleContent, type Category } from '@/content/modules'
 import { useI18n } from '@/lib/i18n'
 import { moduleAnchor } from '@/lib/module-route'
 import { useModuleLink } from '@/lib/open-module'
@@ -38,7 +38,7 @@ export function Store({
                 aria-pressed={category === entry}
                 onClick={() => setCategory(entry)}
               >
-                {entry ? t.categories[entry] : t.categoryAll}
+                {entry ? CATEGORY_NAMES[entry][locale] : t.categoryAll}
               </button>
             ))}
           </div>
