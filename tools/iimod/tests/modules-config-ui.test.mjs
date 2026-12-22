@@ -235,7 +235,7 @@ test('the page agrees to the files it showed, never to all of them', () => {
 test('removals name every module and an undo only takes what was added', () => {
   const model = sources['store/StoreModel.qml']
   assert.doesNotMatch(model, /--cascade/)
-  assert.match(model, /const added = data\?\.added \?\? \[\]/)
+  assert.match(model, /const added = Array\.from\(data\?\.added \?\? \[\]\)\.reverse\(\)/)
   assert.match(model, /root\.uninstall\(added, /)
 })
 

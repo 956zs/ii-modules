@@ -176,7 +176,7 @@ Item {
                 return;
             }
             // Only what is new: a module that was there before stays.
-            const added = data?.added ?? [];
+            const added = Array.from(data?.added ?? []).reverse();
             root.announce(root.say("%1 installed", root.nameOf(id)),
                 added.length > 0 ? () => root.uninstall(added, root.nameOf(id)) : null);
             root.installedModule(id);
@@ -354,7 +354,8 @@ Item {
                 root.assign("jobs", id, undefined);
             indexFile.reload();
             root.refresh(["--cached"]);
-            if (root.wantsReapply || result.kind === "state")
+            // A module that was left out may fit after this.
+            if (root.wantsReapply || result.kind === "state" || root.installed.some(module => !Logic.isFlippable(module)))
                 root.verify();
             const failed = result.data?.failed ?? [];
             const found = result.kind === "needs-allow-patches" ? result.data?.patches ?? [] : [];
