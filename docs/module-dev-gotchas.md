@@ -66,10 +66,26 @@ protocol cannot check for you.
   ids render first, unlisted ones follow alphabetically, and the horizontal
   bar's first id is the rightmost one.
 
+- QML's JavaScript has no `flatMap`, `flat`, `at`, `findLast`,
+  `replaceAll`, `matchAll` or `Object.fromEntries`. Calls only fail when they
+  run, so Node tests pass; delete those methods from the test's realm first
+  (see `tools/iimod/tests/modules-config-ui.test.mjs`).
+- A `list<string>` property is not an array to JavaScript: `Array.isArray` is
+  false and `concat` nests it. Copy it with `Array.from`.
+- `action` is a FINAL property of `AbstractButton`; a subclass that declares
+  its own fails to load.
+- An inactive `Loader` keeps the implicit height it had in a layout. Bind
+  `visible` to `active`.
+- A `Loader` that goes from one local file to the next stays `Ready`, so
+  `onStatusChanged` does not fire. Use `onLoaded`.
+- A window keeps every component it has loaded. After a module update the
+  Settings window still has the old `settings.qml`; a query string or symlink
+  reloads that file but not its siblings. Only a new window loads both.
+
 ## IIMP / iimod workflow
 
 - `iimod` serializes mutating transactions with a global lock. Concurrent
-  agents get `another iimod is running`; assign exactly one live mutation
+  agents get `another iimod is running`, or queue with `--wait`; assign exactly one live mutation
   owner per session and retry read-only work with backoff. If the message
   reports `pid 1`, that is the permanent legacy fence: upgrade the binary,
   never delete `~/.local/share/iimp/lock`.

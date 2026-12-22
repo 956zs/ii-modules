@@ -4,22 +4,41 @@ description: Day-to-day commands once modules are installed — list, update, di
 
 # Daily Use & Updates
 
-Once modules are installed, here are the commands you'll reach for regularly.
+## The Modules page
+
+Settings (<kbd>Ctrl</kbd>+<kbd>Super</kbd>+<kbd>,</kbd>) → **Modules**:
+
+| Tab | What you do there |
+| --- | --- |
+| **Browse** | Pick a module by its picture; see where it shows up, which system files it changes, and what it needs |
+| **Installed** | Drag modules into order on the bar, put them on pages, switch them, change settings, remove |
+| **Updates** | Update one or all, and turn on the reminder for desktop updates |
+
+For a few seconds after installing or removing you can press **Undo**. Closing the window does not stop an install.
+
+After updating a module whose settings you have just looked at, reopen the window to see the new version's settings.
 
 ## Common commands
 
 ```bash
+iimod search [text]     # what exists, what is installed, what has an update
+iimod install <id>      # install
 iimod list              # installed modules, versions, and status
 iimod info <id>         # detailed info for a single module
 iimod enable <id>       # enable
 iimod disable <id>      # disable (does not uninstall)
+iimod order <id> <n>    # place on the bar
+iimod page <id> <n>     # page of the bar
 iimod verify            # check install state and file integrity
 iimod uninstall <id>    # uninstall
+iimod restore <id>      # bring a removed module back (the last 10 are kept)
 ```
+
+For scripts, add `--json`: one JSON object per line, the last one is the result. `--wait` queues behind another running `iimod` instead of failing.
 
 ## Updating modules
 
-IIMP updates are **federated**: there is no central repository — each module remembers its own source (origin) at install time.
+Each module remembers its own source (origin) when it is installed, and updates come from there. The catalog only helps you find modules.
 
 ```bash
 iimod update --dry-run   # only check what's new, don't touch anything
@@ -29,8 +48,8 @@ iimod update              # update everything
 Updates go through the same transactional pipeline as installs:
 
 - Downloads are always verified against `sha256`; a mismatch exits with `6` and the file is never written to disk
-- Failures roll back automatically; module settings are preserved and the origin carries over
-- **Tier B modules** require re-passing `--allow-patches` on update (the new version's patches may differ)
+- Failures roll back automatically; module settings are preserved and the origin carries over. One failure does not stop the other modules
+- **Tier B modules** require re-passing `--allow-patches` on update (the new version's patches may differ), or `--allow-patches-to <file,…>` to allow only the files you name
 
 ### How is the origin determined?
 
@@ -51,7 +70,7 @@ A dots-hyprland update runs `rsync --delete` across the entire shell tree. After
 iimod reapply
 ```
 
-All modules and patches are rebuilt in one batch from the store (`~/.local/share/iimp/`).
+All modules and patches are rebuilt in one batch from the store (`~/.local/share/iimp/`). `iimod guard on` offers this by itself after an update.
 :::
 
 ## When something goes wrong

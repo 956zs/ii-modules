@@ -109,7 +109,11 @@ pub fn embedded_host_patches() -> Vec<(&'static str, PatchInstance)> {
                 4,
                 PatchOp::InsertBefore,
                 "    ]",
-                "        ,{ name: Translation.tr(\"Modules\"), icon: \"extension\", component: \"mod/iimp/ModulesConfig.qml\" }\n",
+                // The shell's translations do not know this page.
+                concat!(
+                    "        ,{ name: ({ zh_TW: \"模塊\", zh_CN: \"模块\" })[Translation.languageCode] ?? Translation.tr(\"Modules\"),\n",
+                    "            icon: \"extension\", component: \"mod/iimp/ModulesConfig.qml\" }\n",
+                ),
             ),
         ),
         // P5: bar slot host in the VERTICAL bar (left/right placement) —
@@ -220,9 +224,36 @@ pub fn module_imports_content(ids: &[String]) -> String {
 
 pub fn write_module_imports(ids: &[String]) -> Result<()> {
     let content = module_imports_content(ids);
-    std::fs::create_dir_all(paths::host_dir())?;
-    std::fs::write(paths::host_dir().join("ModuleImports.qml"), content)?;
+    write_if_changed(
+        &paths::host_dir().join("ModuleImports.qml"),
+        content.as_bytes(),
+    )
+}
+
+/// The shell reloads when one of its files is written, even with the same
+/// bytes. Switching a slot-only module must not make the bar blink.
+fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    if std::fs::read(path).is_ok_and(|current| current == bytes) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, bytes)?;
     Ok(())
+}
+
+/// Files of an older generation that this one no longer has.
+fn remove_stale_store_files(bundle: &HostBundle) {
+    let Ok(entries) = std::fs::read_dir(paths::host_dir().join("store")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let rel = format!("store/{}", entry.file_name().to_string_lossy());
+        if !bundle.files().any(|(path, _)| path == rel) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Wiped = registry says modules exist but the host sentinel is gone.
@@ -284,16 +315,10 @@ pub fn ensure_host(
         }
     }
 
-    std::fs::create_dir_all(paths::host_dir())?;
-    std::fs::write(
-        paths::host_dir().join("ModuleHost.qml"),
-        &bundle.module_host_qml,
-    )?;
-    std::fs::write(
-        paths::host_dir().join("ModulesConfig.qml"),
-        &bundle.modules_config_qml,
-    )?;
-    std::fs::write(paths::host_dir().join("BarSlot.qml"), &bundle.bar_slot_qml)?;
+    for (path, bytes) in bundle.files() {
+        write_if_changed(&paths::host_dir().join(path), bytes)?;
+    }
+    remove_stale_store_files(bundle);
     if !paths::host_dir().join("ModuleImports.qml").exists() {
         write_module_imports(&[])?;
     }

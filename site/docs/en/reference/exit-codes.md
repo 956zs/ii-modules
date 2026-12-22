@@ -22,4 +22,5 @@ description: The iimod CLI's stable exit code contract, suitable for scripting a
 
 - **exit 4**: dots-hyprland changed the API surface a module depends on. Wait for the module author to ship a compatible new version, or file an issue.
 - **exit 6**: the downloaded content doesn't match the sha256 declared in index.json — could be a tampered source or a publishing mistake. **Do not** bypass this.
+- **exit 7** with `host bundle manifest corrupt`: this `iimod` (1.2.0 to 1.5.1) is older than the Modules page on the desktop. Upgrade it; do not delete files.
 - **exit 9**: this is a Tier B module — once you understand it will modify stock files, add `--allow-patches` and re-run.

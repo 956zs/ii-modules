@@ -8,8 +8,9 @@ import { SiteHeader } from '@/components/site-header'
 import { Store } from '@/components/store'
 import { TryBar } from '@/components/try-bar'
 import { sortModules } from '@/content/modules'
-import { useModuleVersions } from '@/hooks/use-module-versions'
+import { useCatalog } from '@/hooks/use-catalog'
 import { useRegistry } from '@/hooks/use-registry'
+import { versionState, withReleasedFacts } from '@/lib/catalog'
 import { useI18n } from '@/lib/i18n'
 import { useModuleRoute } from '@/lib/module-route'
 import { OpenModuleContext } from '@/lib/open-module'
@@ -17,11 +18,18 @@ import { OpenModuleContext } from '@/lib/open-module'
 function App() {
   const { t } = useI18n()
   const registry = useRegistry()
+  const catalog = useCatalog()
   const modules = useMemo(
-    () => (registry.status === 'success' ? sortModules(registry.modules) : []),
-    [registry],
+    () =>
+      registry.status === 'success'
+        ? sortModules(registry.modules).map((module) => withReleasedFacts(module, catalog))
+        : [],
+    [registry, catalog],
   )
-  const versions = useModuleVersions(modules)
+  const versions = useMemo(
+    () => Object.fromEntries(modules.map((module) => [module.id, versionState(module, catalog)])),
+    [modules, catalog],
+  )
   const { openId, open, close } = useModuleRoute()
   const openModule = modules.find((module) => module.id === openId)
 

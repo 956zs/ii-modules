@@ -46,6 +46,23 @@ deviations with a reason in `tools/lib-sync/allowlist.json`. `iimod init`
 scaffolds new modules from the golden master. Read
 `docs/module-dev-gotchas.md` before writing or live-testing any module.
 
+## Store Page
+
+Settings > Modules is host UI: `tools/iimod/assets/ModulesConfig.qml` and
+`tools/iimod/assets/store/`. It is embedded in `iimod` and versioned by
+`HOST_GENERATION`, not by any module.
+
+- A new file in `assets/store/` must be added to `store_assets!` in
+  `src/hoststate.rs`. A released generation is immutable: bump
+  `HOST_GENERATION` for the first change after a release.
+- The page only calls `iimod --json --wait`; put rules in the CLI, not in QML.
+- Wording lives in `store/strings.js` for `zh_TW` and `zh_CN`. Run
+  `node --test tools/iimod/tests/*.test.mjs` after changing the page.
+- Look at every change with `tools/store-ui/store-ui.sh`: the real Settings
+  window in its own home, D-Bus, and compositor. Never test on the live shell.
+- Catalog wording, category, icon, and pictures come from
+  `site/src/content/store.json`; facts come from released packages.
+
 ## Module Internationalization
 
 The runtime contract remains `Translation.tr("English source")` plus optional
@@ -162,8 +179,11 @@ fence, so older binaries fail before they can rewrite host assets. If a PATH
 binary reports `another iimod is running (pid 1)`, upgrade to the current
 `iimod`; do not delete `~/.local/share/iimp/lock` or bypass the fence.
 
-New mutators still use a fail-fast `mutation.lock.v2`, so the single live
-mutation owner rule remains required until bounded/FIFO waiting ships. An older
-freshness-aware binary may install modules while preserving a newer durable host
-generation; a same-generation content collision or corrupt generation bundle
-must fail closed.
+Mutators share `mutation.lock.v2`. They fail at once when it is held, or queue
+for up to 30 minutes with `--wait`, which the Modules page uses. Waiting orders
+transactions, not intentions, so the single live mutation owner rule stays.
+
+Host generation 7 (`iimod` 1.6.0) added the store's own files to the bundle.
+`iimod` 1.2.0 through 1.5.1 cannot read it and refuse every mutation with
+`host bundle manifest corrupt`: upgrade that binary, never edit the bundle. A
+same-generation content collision or corrupt generation bundle must fail closed.

@@ -4,21 +4,24 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::events;
 use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, HostBundle, MutationMode};
 use crate::ops::{
-    all_stock_targets, module_import_ids, project_enabled, recompose_all, write_index_projection,
+    all_stock_targets, full_patch_set, module_import_ids, project_enabled, recompose_all,
+    write_index_projection,
 };
 use crate::patch;
 use crate::paths;
 use crate::probe;
 use crate::qs;
-use crate::registry::{self, ModuleState, Registry};
+use crate::registry::{self, InstalledModule, ModuleState, Registry};
 use crate::store::{self, BackupSet};
 use crate::translations;
 
-type ReapplyIssues = Vec<(String, String)>;
+/// Module id → why it stays off.
+pub(crate) type ReapplyIssues = Vec<(String, String)>;
 
 struct ReapplyIssue {
     id: String,
@@ -42,10 +45,24 @@ pub fn cmd_repair(id: Option<&str>) -> Result<()> {
 }
 
 pub fn cmd_reapply() -> Result<()> {
+    let issues = reapply()?;
+    events::set_data(serde_json::json!({
+        "issues": issues.iter()
+            .map(|(id, reason)| serde_json::json!({ "id": id, "reason": reason }))
+            .collect::<Vec<_>>(),
+    }));
+    Ok(())
+}
+
+/// The modules that could not come back are in the answer; they are no error.
+pub(crate) fn reapply() -> Result<ReapplyIssues> {
+    // Locked before the copy: rolling back must not undo what someone else
+    // did while this one was waiting.
+    let lock = hoststate::lock_for_mutation()?;
     let backups = BackupSet::create()?;
     backups.add_tree("host-state", &paths::host_state_dir())?;
-    let mutation = match hoststate::mutation_preflight(MutationMode::Reapply) {
-        Ok(mutation) => mutation,
+    let mutation = match hoststate::choose_host(MutationMode::Reapply) {
+        Ok(choice) => choice.under(lock),
         Err(error) => {
             rollback_reapply_host_state(&backups);
             return Err(error);
@@ -119,6 +136,7 @@ pub fn cmd_reapply() -> Result<()> {
             reapply_empty_registry(&registry, &mutation, &stock_targets)?;
             return Ok(Vec::new());
         }
+        events::stage("", "reapply");
         let mut issues = probe_modules(&mut registry, &order, &ii);
         refresh_pristine_snapshots(&stock_targets, &ii)?;
         restore_surviving_payloads(&mut registry, &order, &mut issues)?;
@@ -141,7 +159,7 @@ pub fn cmd_reapply() -> Result<()> {
     if !registry.modules.is_empty() {
         print_reapply_result(&issues);
     }
-    Ok(())
+    Ok(issues)
 }
 
 fn begin_reapply_journal(
@@ -171,24 +189,7 @@ fn begin_reapply_journal(
         backups.add_tree(&format!("modules/{id}"), &paths::mod_root().join(id))?;
         backups.add_tree(&format!("store/{id}"), &paths::store_dir().join(id))?;
     }
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        backups.add(label, &path)?;
-    }
+    backups.add_host()?;
     std::fs::write(
         paths::journal_path(),
         serde_json::to_string_pretty(&serde_json::json!({
@@ -233,24 +234,7 @@ fn rollback_reapply(
         let _ = backups.restore_tree(&format!("modules/{id}"), &paths::mod_root().join(id));
         let _ = backups.restore_tree(&format!("store/{id}"), &paths::store_dir().join(id));
     }
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        let _ = backups.restore(label, &path);
-    }
+    backups.restore_host();
     let _ = backups.restore_tree("host-state", &paths::host_state_dir());
     let _ = std::fs::remove_file(paths::journal_path());
 }
@@ -399,6 +383,38 @@ fn restore_surviving_payloads(
         replace_module_dir(id, &src)?;
     }
     Ok(())
+}
+
+/// Whether a reapply would bring back a module that an earlier one left out:
+/// an update of it, or of the module it waits for, can have made it fit.
+pub(crate) fn would_bring_back(host: &HostBundle, registry: &Registry) -> bool {
+    let mut still_out: Vec<&str> = Vec::new();
+    for id in registry.topological_order().unwrap_or_default() {
+        let Some(module) = registry.get(&id).filter(|m| is_incompatible(m.state)) else {
+            continue;
+        };
+        let mut needs = module.manifest.requires.modules.iter();
+        if !needs.any(|need| still_out.contains(&need.id.as_str())) && fits(host, registry, module)
+        {
+            return true;
+        }
+        still_out.push(&module.manifest.id);
+    }
+    false
+}
+
+fn fits(host: &HostBundle, registry: &Registry, module: &InstalledModule) -> bool {
+    let ii = paths::ii_root();
+    let id = &module.manifest.id;
+    let composes = |(rel, own): (&String, &Vec<patch::PatchInstance>)| {
+        let mut set = full_patch_set(host, registry, rel, Some(id));
+        set.extend(own.iter().cloned());
+        std::fs::read_to_string(ii.join(rel))
+            .is_ok_and(|current| patch::recompose(&current, &set).is_ok())
+    };
+    store::store_path(id, &module.manifest.version).exists()
+        && probe::evaluate(&ii, &module.manifest.compat.probes).is_empty()
+        && module.patch_records.iter().all(composes)
 }
 
 fn is_incompatible(state: ModuleState) -> bool {

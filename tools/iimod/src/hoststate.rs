@@ -1,5 +1,6 @@
 //! Durable host generation selection and downgrade protection.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,58 @@ use crate::patch::{self, PatchInstance};
 use crate::paths;
 use crate::registry::{self, Lock};
 
-pub const HOST_GENERATION: u32 = 4;
+/// 5 and 6 were a page that was never released, but machines have them.
+pub const HOST_GENERATION: u32 = 7;
+
+/// The settings page is made of these, in `mod/iimp/store/`. A folder of its
+/// own keeps them out of the running shell: only the settings window loads it.
+macro_rules! store_assets {
+    ($($name:literal),* $(,)?) => {
+        &[$((concat!("store/", $name), include_str!(concat!("../assets/store/", $name)))),*]
+    };
+}
+
+const STORE_ASSETS: &[(&str, &str)] = store_assets![
+    "Backdrop.qml",
+    "BarStrip.qml",
+    "BrowsePage.qml",
+    "Empty.qml",
+    "InstallButton.qml",
+    "InstalledPage.qml",
+    "InstalledPanel.qml",
+    "ModuleDetail.qml",
+    "ModuleRow.qml",
+    "ModuleSwitch.qml",
+    "Notice.qml",
+    "PillButton.qml",
+    "SearchField.qml",
+    "Segments.qml",
+    "Shot.qml",
+    "StoreCard.qml",
+    "StoreDialog.qml",
+    "StoreModel.qml",
+    "StoreToast.qml",
+    "TabPill.qml",
+    "UpdatesPage.qml",
+    "logic.js",
+    "strings.js",
+];
+
+/// The page finds its parts through this module; see `store::qmldir_content`
+/// for why files loaded by path cannot rely on their own folder.
+fn store_qmldir() -> String {
+    let mut out = String::from("module qs.mod.iimp.store\n");
+    for (path, _) in STORE_ASSETS {
+        // Scripts are imported by the file that uses them.
+        if let Some(name) = path
+            .strip_prefix("store/")
+            .and_then(|f| f.strip_suffix(".qml"))
+        {
+            out.push_str(&format!("{name} 1.0 {name}.qml\n"));
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -46,6 +98,9 @@ struct BundleManifest {
     // which carry no slot and must still load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bar_slot_sha256: Option<String>,
+    // Generation 7+: further files of the host folder, by path in it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    assets: BTreeMap<String, String>,
     patches_sha256: String,
 }
 
@@ -56,7 +111,34 @@ pub struct HostBundle {
     pub modules_config_qml: Vec<u8>,
     /// Empty for pre-generation-4 bundles.
     pub bar_slot_qml: Vec<u8>,
+    /// Path in the host folder → content. Empty before generation 7.
+    pub assets: BTreeMap<String, Vec<u8>>,
     pub patches: Vec<StoredHostPatch>,
+}
+
+impl HostBundle {
+    /// Every file this bundle puts into the host folder.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        [
+            ("ModuleHost.qml", &self.module_host_qml),
+            ("ModulesConfig.qml", &self.modules_config_qml),
+            ("BarSlot.qml", &self.bar_slot_qml),
+        ]
+        .into_iter()
+        .filter(|(_, bytes)| !bytes.is_empty())
+        .chain(
+            self.assets
+                .iter()
+                .map(|(path, bytes)| (path.as_str(), bytes)),
+        )
+        .map(|(path, bytes)| (path, bytes.as_slice()))
+    }
+
+    pub fn live_files_match(&self) -> bool {
+        let dir = paths::host_dir();
+        self.files()
+            .all(|(path, bytes)| fs::read(dir.join(path)).is_ok_and(|live| live == bytes))
+    }
 }
 
 pub struct MutationContext {
@@ -91,6 +173,11 @@ pub fn candidate_bundle() -> HostBundle {
         include_bytes!("../assets/ModuleHost.qml").to_vec(),
         include_bytes!("../assets/ModulesConfig.qml").to_vec(),
         include_bytes!("../assets/BarSlot.qml").to_vec(),
+        STORE_ASSETS
+            .iter()
+            .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
+            .chain([("store/qmldir".to_string(), store_qmldir().into_bytes())])
+            .collect(),
         hostpatch::embedded_host_patches()
             .into_iter()
             .map(|(target, patch)| StoredHostPatch {
@@ -108,6 +195,7 @@ fn build_bundle(
     module_host_qml: Vec<u8>,
     modules_config_qml: Vec<u8>,
     bar_slot_qml: Vec<u8>,
+    assets: BTreeMap<String, Vec<u8>>,
     mut patches: Vec<StoredHostPatch>,
 ) -> HostBundle {
     patches.sort_by(|a, b| {
@@ -126,6 +214,18 @@ fn build_bundle(
         canonical_value["barSlotQml"] =
             serde_json::Value::String(String::from_utf8_lossy(&bar_slot_qml).into_owned());
     }
+    if !assets.is_empty() {
+        canonical_value["assets"] = assets
+            .iter()
+            .map(|(path, bytes)| {
+                (
+                    path.clone(),
+                    serde_json::Value::String(String::from_utf8_lossy(bytes).into_owned()),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+    }
     let canonical = serde_json::to_vec(&canonical_value).expect("canonical host serialization");
     let content_id = sha256(&canonical);
     HostBundle {
@@ -137,6 +237,7 @@ fn build_bundle(
         module_host_qml,
         modules_config_qml,
         bar_slot_qml,
+        assets,
         patches,
     }
 }
@@ -169,8 +270,33 @@ fn compare_generations(
 }
 
 pub fn mutation_preflight(mode: MutationMode) -> Result<MutationContext> {
+    let lock = lock_for_mutation()?;
+    Ok(choose_host(mode)?.under(lock))
+}
+
+pub fn lock_for_mutation() -> Result<Lock> {
     registry::install_legacy_fence()?;
-    let lock = Lock::acquire()?;
+    Lock::acquire()
+}
+
+/// The host a mutation works with, before it holds the lock that goes with it.
+pub struct HostChoice {
+    host: HostBundle,
+    activate_after_write: bool,
+}
+
+impl HostChoice {
+    pub fn under(self, lock: Lock) -> MutationContext {
+        MutationContext {
+            _lock: lock,
+            host: self.host,
+            activate_after_write: self.activate_after_write,
+        }
+    }
+}
+
+/// Call it with the lock held: it may store a new host generation.
+pub fn choose_host(mode: MutationMode) -> Result<HostChoice> {
     let candidate = candidate_bundle();
 
     let (host, activate_after_write) = match read_current()? {
@@ -202,8 +328,7 @@ pub fn mutation_preflight(mode: MutationMode) -> Result<MutationContext> {
         }
     };
 
-    Ok(MutationContext {
-        _lock: lock,
+    Ok(HostChoice {
         host,
         activate_after_write,
     })
@@ -279,13 +404,8 @@ fn persist_bundle(bundle: &HostBundle) -> Result<()> {
         fs::remove_dir_all(&tmp)?;
     }
     fs::create_dir_all(tmp.join("assets"))?;
-    atomic_file(&tmp.join("assets/ModuleHost.qml"), &bundle.module_host_qml)?;
-    atomic_file(
-        &tmp.join("assets/ModulesConfig.qml"),
-        &bundle.modules_config_qml,
-    )?;
-    if !bundle.bar_slot_qml.is_empty() {
-        atomic_file(&tmp.join("assets/BarSlot.qml"), &bundle.bar_slot_qml)?;
+    for (path, bytes) in bundle.files() {
+        atomic_file(&tmp.join("assets").join(path), bytes)?;
     }
     let patches = serde_json::to_vec_pretty(&bundle.patches)?;
     atomic_file(
@@ -299,6 +419,11 @@ fn persist_bundle(bundle: &HostBundle) -> Result<()> {
         module_host_sha256: sha256(&bundle.module_host_qml),
         modules_config_sha256: sha256(&bundle.modules_config_qml),
         bar_slot_sha256: (!bundle.bar_slot_qml.is_empty()).then(|| sha256(&bundle.bar_slot_qml)),
+        assets: bundle
+            .assets
+            .iter()
+            .map(|(path, bytes)| (path.clone(), sha256(bytes)))
+            .collect(),
         patches_sha256: sha256(&serde_json::to_vec(&bundle.patches)?),
     };
     let bytes = serde_json::to_vec_pretty(&manifest)?;
@@ -334,6 +459,18 @@ fn load_bundle_from_dir(descriptor: &HostDescriptor, dir: &Path) -> Result<HostB
         Some(_) => read_required(&dir.join("assets/BarSlot.qml"))?,
         None => Vec::new(),
     };
+    let mut assets = BTreeMap::new();
+    for (path, expected) in &manifest.assets {
+        // These paths are written below the host folder later on.
+        if !crate::manifest::is_safe_rel_path(path) {
+            return Err(bail(exit::STATE, "host bundle names an unsafe path"));
+        }
+        let bytes = read_required(&dir.join("assets").join(path))?;
+        if sha256(&bytes) != *expected {
+            return Err(bail(exit::STATE, "host bundle integrity check failed"));
+        }
+        assets.insert(path.clone(), bytes);
+    }
     let patches: Vec<StoredHostPatch> = read_json(&dir.join("patches.json"), "host patches")?;
     if sha256(&module_host_qml) != manifest.module_host_sha256
         || sha256(&modules_config_qml) != manifest.modules_config_sha256
@@ -351,6 +488,7 @@ fn load_bundle_from_dir(descriptor: &HostDescriptor, dir: &Path) -> Result<HostB
         module_host_qml,
         modules_config_qml,
         bar_slot_qml,
+        assets,
         patches,
     );
     if rebuilt.descriptor.content_id != descriptor.content_id {
@@ -442,20 +580,7 @@ fn live_presence() -> LivePresence {
 }
 
 pub fn live_matches(bundle: &HostBundle) -> Result<bool> {
-    if fs::read(paths::host_dir().join("ModuleHost.qml"))
-        .ok()
-        .as_deref()
-        != Some(bundle.module_host_qml.as_slice())
-        || fs::read(paths::host_dir().join("ModulesConfig.qml"))
-            .ok()
-            .as_deref()
-            != Some(bundle.modules_config_qml.as_slice())
-        || (!bundle.bar_slot_qml.is_empty()
-            && fs::read(paths::host_dir().join("BarSlot.qml"))
-                .ok()
-                .as_deref()
-                != Some(bundle.bar_slot_qml.as_slice()))
-    {
+    if !bundle.live_files_match() {
         return Ok(false);
     }
     let sentinel = match hostpatch::read_sentinel() {
@@ -589,6 +714,7 @@ mod tests {
             module_host_sha256: "c".repeat(64),
             modules_config_sha256: "d".repeat(64),
             bar_slot_sha256: None,
+            assets: BTreeMap::new(),
             patches_sha256: "e".repeat(64),
         };
         let bytes = serde_json::to_vec(&manifest).unwrap();
@@ -618,6 +744,7 @@ mod tests {
             module_host_sha256: "0".repeat(64),
             modules_config_sha256: "0".repeat(64),
             bar_slot_sha256: None,
+            assets: BTreeMap::new(),
             patches_sha256: "0".repeat(64),
         };
         std::fs::write(
@@ -641,6 +768,7 @@ mod tests {
             base.module_host_qml.clone(),
             base.modules_config_qml.clone(),
             base.bar_slot_qml.clone(),
+            base.assets.clone(),
             changed,
         );
         assert_ne!(base.descriptor.content_id, other.descriptor.content_id);
@@ -658,6 +786,7 @@ mod tests {
             base.module_host_qml.clone(),
             base.modules_config_qml.clone(),
             slot,
+            base.assets.clone(),
             base.patches.clone(),
         );
         assert_ne!(base.descriptor.content_id, other.descriptor.content_id);
@@ -669,6 +798,7 @@ mod tests {
             base.module_host_qml.clone(),
             base.modules_config_qml.clone(),
             Vec::new(),
+            BTreeMap::new(),
             base.patches.clone(),
         );
         let canonical = serde_json::to_vec(&serde_json::json!({
@@ -680,5 +810,64 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(legacy.descriptor.content_id, sha256(&canonical));
+    }
+
+    #[test]
+    fn the_store_files_are_listed_hashed_and_importable() {
+        let base = candidate_bundle();
+        let qmldir = String::from_utf8(base.assets["store/qmldir"].clone()).unwrap();
+        assert!(qmldir.starts_with("module qs.mod.iimp.store\n"));
+        for path in base.assets.keys().filter(|path| path.ends_with(".qml")) {
+            let file = path.strip_prefix("store/").expect("all in one folder");
+            let name = file.strip_suffix(".qml").unwrap();
+            assert!(qmldir.contains(&format!("{name} 1.0 {file}\n")), "{file}");
+        }
+
+        let mut assets = base.assets.clone();
+        assets.get_mut("store/qmldir").unwrap().push(b'\n');
+        let other = build_bundle(
+            base.descriptor.generation,
+            base.descriptor.protocol_version,
+            base.module_host_qml.clone(),
+            base.modules_config_qml.clone(),
+            base.bar_slot_qml.clone(),
+            assets,
+            base.patches.clone(),
+        );
+        assert_ne!(base.descriptor.content_id, other.descriptor.content_id);
+    }
+
+    #[test]
+    fn a_bundle_cannot_name_a_file_outside_the_host_folder() {
+        let root = std::env::temp_dir().join(format!("iimp-host-escape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        for name in ["ModuleHost.qml", "ModulesConfig.qml"] {
+            std::fs::write(root.join("assets").join(name), "x").unwrap();
+        }
+        let descriptor = HostDescriptor {
+            generation: HOST_GENERATION,
+            protocol_version: SUPPORTED_PROTOCOL_MAX,
+            content_id: "f".repeat(64),
+        };
+        let manifest = BundleManifest {
+            generation: descriptor.generation,
+            protocol_version: descriptor.protocol_version,
+            content_id: descriptor.content_id.clone(),
+            module_host_sha256: sha256(b"x"),
+            modules_config_sha256: sha256(b"x"),
+            bar_slot_sha256: None,
+            assets: BTreeMap::from([("../escape.qml".to_string(), sha256(b"x"))]),
+            patches_sha256: "0".repeat(64),
+        };
+        std::fs::write(root.join("escape.qml"), "x").unwrap();
+        std::fs::write(
+            root.join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let err = load_bundle_from_dir(&descriptor, &root).unwrap_err();
+        assert!(err.to_string().contains("unsafe path"), "{err}");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

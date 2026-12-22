@@ -1,3 +1,27 @@
+## 2026-12-22 store in Settings > Modules
+
+Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, host generation 7
+(5 and 6 went to the unreleased `feat/iimod-modules-page-redesign`, which is installed on the live shell).
+
+- ✅ `catalog.json`: facts from released packages, wording and pictures from the site.
+- ✅ CLI: `search`, `install <id>`, `restore`, `guard`, `--json`, `--wait`; `update` continues past
+  failures and reloads once.
+- ✅ Page: Browse, detail, Installed with the bar strip, Updates; zh_TW, zh_CN and English.
+- ✅ Checked in an isolated window with real packages: install, consent, missing tools, dependencies,
+  wrong checksum, update one and all, remove, undo, reorder by drag and arrows, bar pages, vertical
+  bar, narrow window, light theme, offline, missing `iimod`, damaged files, closing mid-install, and
+  the upgrade from 1.5.1.
+- ✅ Five rounds of independent review: 14, 9, 5, 2 and 3 defects, fixed except two P3 in
+  `plans/ISSUES.md`; tests in `tests/store_changes.rs`. In 14,915 random update plans nothing went
+  in that should not, and nothing broke. The worst: undo removed modules that were there before; files could
+  change that nobody had agreed to; backups of one second shared a folder; one update that could not
+  go in stopped another. 195 Rust, 20 page and 62 site tests.
+- ✅ `tools/store-ui/` keeps that isolated window for later work.
+- ✅ README rewritten for users, English README added, prototype removed.
+- ⏸ Not merged, not released, not installed on the live shell: the owner decides. Release the CLI right
+  after merging, because the merged guides name its new commands.
+- ⏳ Not tried: a real dots-hyprland update with `guard on`; its units pass `systemd-analyze verify`.
+
 ## 2026-12-22 merges, iimod 1.5.1 and module releases
 
 - ✅ #43 (site) and #39 (aula_keys 1.3.0) merged, #38 closed. The first deploy

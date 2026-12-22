@@ -31,10 +31,13 @@ export interface ModuleVersionInfo {
   sha256: string
 }
 
-export type VersionResolution =
-  | { status: 'released'; data: ModuleVersionInfo }
-  | { status: 'unreleased' }
-  | { status: 'error' }
+/** A module as released: read from its package when the site is deployed. */
+export interface ReleasedModule extends ModuleVersionInfo {
+  id: string
+  patches: string[]
+  capabilities: string[]
+  requires: Record<string, unknown>
+}
 
 export type VersionState =
   | { status: 'loading' }

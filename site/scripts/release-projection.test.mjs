@@ -275,6 +275,7 @@ test('Pages workflow projects into the site dist directory that it uploads', asy
   const workflow = await readFile(new URL('../../.github/workflows/pages.yml', import.meta.url), 'utf8')
   assert.match(workflow, /npm --prefix site run releases:project/)
   assert.match(workflow, /--index-output dist\/index\.json/)
+  assert.match(workflow, /--catalog-output dist\/catalog\.json/)
   assert.match(workflow, /--cli-output dist\/downloads\/iimod\/linux-x86_64/)
   assert.match(workflow, /path: site\/dist/)
   assert.doesNotMatch(workflow, /--(?:index|cli)-output site\/dist\//)

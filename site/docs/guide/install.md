@@ -38,15 +38,19 @@ install -Dm755 tools/iimod/target/release/iimod ~/.local/bin/iimod
 
 ## 安裝第一個模塊
 
-安裝指令會使用網站聚合索引中該版本的不可變 GitHub Release 資產 URL，例如：
-
 ```bash
-iimod install https://github.com/956zs/ii-modules/releases/download/module%2Fnetwork_traffic%2Fv1.5.0/network_traffic-1.5.0.iimod
+iimod install network_traffic
 ```
 
-`iimod install` 是**交易性**的:安裝過程中任何一步失敗(探針不符、雜湊不符、錨點失敗……)都會自動回滾,桌面不會處於半壞狀態。
+裝好之後，設定（<kbd>Ctrl</kbd>+<kbd>Super</kbd>+<kbd>,</kbd>）最下面會多一個**模塊**頁。其他模塊可以直接在那裡看圖挑選、安裝。
 
-從 URL 安裝時,iimod 會自動記錄模塊的更新來源(origin),之後 `iimod update` 就能追新版——詳見[日常使用與更新](/guide/daily)。
+想留在終端機的話，`iimod search` 會列出所有模塊。安裝是**交易性**的：下載的檔案和清單上的 sha256 不符、桌面缺少模塊需要的東西，或任何一步失敗，都會自動回滾。
+
+也可以直接給套件網址或 `.iimod` 檔，例如別人自己發佈的模塊：
+
+```bash
+iimod install https://example.com/my_widget-1.0.0.iimod
+```
 
 ### 安裝本機模塊目錄
 
@@ -58,29 +62,19 @@ iimod check     my_module/   # 相容性探針＋依賴＋錨點乾跑
 iimod install   my_module/   # 交易性安裝
 ```
 
-### Tier B 模塊
+### 會改系統檔的模塊 {#tier-b}
 
-會修改 stock 檔的模塊(清單上標 **Tier B**)必須明確同意才能安裝:
+這類模塊叫 **Tier B**。在模塊頁安裝時會先列出要改的檔案，按下安裝才算同意；用指令時要自己加上：
 
 ```bash
-iimod install some_patch_module/ --allow-patches
+iimod install battery_trend --allow-patches
 ```
+
+移除模塊時，這些檔案會還原。
 
 ::: warning
-Tier B 模塊的**每次更新**也都要重新 `--allow-patches`——新版的補丁內容可能不同。
+用指令更新時，每次都要重新加 `--allow-patches`，因為新版的補丁內容可能不同。模塊頁只在新版要改**新的**檔案時才再問你。
 :::
-
-## 開關模塊
-
-安裝後,ii 的設定 app(<kbd>Ctrl</kbd>+<kbd>Super</kbd>+<kbd>,</kbd>)會多出 **Modules** 頁:開關各模塊、調整各模塊自己的設定。
-
-CLI 也可以:
-
-```bash
-iimod list              # 列出已安裝模塊與狀態
-iimod enable  <id>
-iimod disable <id>
-```
 
 ## dots-hyprland 更新之後 {#reapply}
 
@@ -91,3 +85,5 @@ iimod reapply
 ```
 
 完整狀態存在 `~/.local/share/iimp/`(rsync 清除區之外),`reapply` 一鍵把所有模塊、補丁重新套回。
+
+怕忘記的話，在模塊頁的**更新**分頁打開提醒，或執行 `iimod guard on`。之後桌面更新清掉模塊時，會跳通知問你要不要裝回。

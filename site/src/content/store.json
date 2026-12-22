@@ -1,0 +1,271 @@
+{
+  "categories": {
+    "monitor": {
+      "en_US": "Monitoring",
+      "zh_TW": "監控",
+      "zh_CN": "监控"
+    },
+    "bar": {
+      "en_US": "Bar",
+      "zh_TW": "Bar",
+      "zh_CN": "Bar"
+    },
+    "notify": {
+      "en_US": "Notifications",
+      "zh_TW": "通知",
+      "zh_CN": "通知"
+    },
+    "system": {
+      "en_US": "System",
+      "zh_TW": "系統",
+      "zh_CN": "系统"
+    },
+    "game": {
+      "en_US": "Gaming",
+      "zh_TW": "遊戲",
+      "zh_CN": "游戏"
+    }
+  },
+  "modules": {
+    "network_traffic": {
+      "category": "monitor",
+      "icon": "swap_vert",
+      "about": {
+        "en_US": "Click for today, this month or since boot. Right-click for usage per app.",
+        "zh_TW": "點一下切換今天、本月、開機以來；右鍵看各應用用量。",
+        "zh_CN": "点一下切换今天、本月、开机以来；右键看各应用用量。"
+      },
+      "where": {
+        "en_US": "Bar",
+        "zh_TW": "Bar",
+        "zh_CN": "Bar"
+      },
+      "shots": [
+        "network_traffic-popup"
+      ],
+      "pill": "network_traffic-pill"
+    },
+    "battery_trend": {
+      "category": "monitor",
+      "icon": "battery_horiz_075",
+      "about": {
+        "en_US": "A 24-hour curve, 30 days of ranges, health and charge history.",
+        "zh_TW": "24 小時曲線、30 天區間、健康度和充放電紀錄。",
+        "zh_CN": "24 小时曲线、30 天区间、健康度和充放电记录。"
+      },
+      "where": {
+        "en_US": "Battery icon, sidebar",
+        "zh_TW": "電池圖示、側欄",
+        "zh_CN": "电池图标、侧栏"
+      },
+      "shots": [
+        "battery_trend-panel",
+        "battery_trend-popup"
+      ],
+      "pill": "battery_trend-pill"
+    },
+    "screentime": {
+      "category": "monitor",
+      "icon": "hourglass_top",
+      "about": {
+        "en_US": "Daily ranking, hourly use and a weekly report, kept for 30 days.",
+        "zh_TW": "每日排行、各時段用量、週報，保留 30 天。",
+        "zh_CN": "每日排行、各时段用量、周报，保留 30 天。"
+      },
+      "where": {
+        "en_US": "Bar, sidebar",
+        "zh_TW": "Bar、側欄",
+        "zh_CN": "Bar、侧栏"
+      },
+      "shots": [
+        "screentime-panel",
+        "screentime-popup"
+      ],
+      "pill": "screentime-pill"
+    },
+    "memory_center": {
+      "category": "monitor",
+      "icon": "memory",
+      "about": {
+        "en_US": "Bigger block, more memory. Click twice to end a process.",
+        "zh_TW": "方塊越大用得越多，點兩下結束程序。",
+        "zh_CN": "方块越大用得越多，点两下结束进程。"
+      },
+      "where": {
+        "en_US": "Bar, sidebar",
+        "zh_TW": "Bar、側欄",
+        "zh_CN": "Bar、侧栏"
+      },
+      "shots": [
+        "memory_center-panel",
+        "memory_center-popup"
+      ],
+      "pill": "memory_center-pill"
+    },
+    "discord_notifs": {
+      "category": "notify",
+      "icon": "forum",
+      "about": {
+        "en_US": "Reads desktop notifications only, never your Discord account.",
+        "zh_TW": "只讀桌面通知，不碰你的 Discord 帳號。",
+        "zh_CN": "只读桌面通知，不碰你的 Discord 账号。"
+      },
+      "where": {
+        "en_US": "A panel opened by a hotkey",
+        "zh_TW": "快捷鍵叫出的面板",
+        "zh_CN": "快捷键叫出的面板"
+      },
+      "shots": [
+        "discord_notifs-panel"
+      ]
+    },
+    "inline_reply": {
+      "category": "notify",
+      "icon": "reply",
+      "about": {
+        "en_US": "Answer notifications that take a reply, such as KDE Connect, without opening the app.",
+        "zh_TW": "KDE Connect 之類能回覆的通知，不用開 App 就能回。",
+        "zh_CN": "KDE Connect 之类能回复的通知，不用打开应用就能回。"
+      },
+      "where": {
+        "en_US": "Notification popup, sidebar",
+        "zh_TW": "通知彈窗、側欄",
+        "zh_CN": "通知弹窗、侧栏"
+      },
+      "shots": [
+        "inline_reply-popup"
+      ]
+    },
+    "animation_tuner": {
+      "category": "system",
+      "icon": "animation",
+      "about": {
+        "en_US": "Retime the desktop’s eight animations. Preview, then apply.",
+        "zh_TW": "改桌面八組動畫的時長和曲線，先預覽再套用。",
+        "zh_CN": "改桌面八组动画的时长和曲线，先预览再应用。"
+      },
+      "where": {
+        "en_US": "Settings page",
+        "zh_TW": "設定頁",
+        "zh_CN": "设置页"
+      },
+      "shots": [
+        "animation_tuner-page"
+      ]
+    },
+    "aula_keys": {
+      "category": "game",
+      "icon": "keyboard",
+      "about": {
+        "en_US": "For AULA magnetic keyboards. Shows up only while you play osu! by default.",
+        "zh_TW": "給 AULA 磁軸鍵盤用，預設只在打 osu! 時出現。",
+        "zh_CN": "给 AULA 磁轴键盘用，默认只在打 osu! 时出现。"
+      },
+      "where": {
+        "en_US": "Screen corner, bar",
+        "zh_TW": "螢幕角落、Bar",
+        "zh_CN": "屏幕角落、Bar"
+      },
+      "shots": [
+        "aula_keys-overlay"
+      ],
+      "pill": "aula_keys-pill"
+    },
+    "osu_indicator": {
+      "category": "game",
+      "icon": "adjust",
+      "about": {
+        "en_US": "A hit circle that shrinks and times along with your play.",
+        "zh_TW": "打擊圈跟著遊玩狀態縮放並計時。",
+        "zh_CN": "打击圈跟着游玩状态缩放并计时。"
+      },
+      "where": {
+        "en_US": "Bar",
+        "zh_TW": "Bar",
+        "zh_CN": "Bar"
+      },
+      "shots": [
+        "osu_indicator-popup"
+      ],
+      "pill": "osu_indicator-pill"
+    },
+    "clock_popup_slim": {
+      "category": "bar",
+      "icon": "schedule",
+      "about": {
+        "en_US": "Change the time format, date, spacing and size.",
+        "zh_TW": "改時間格式、日期、間距和字級。",
+        "zh_CN": "改时间格式、日期、间距和字号。"
+      },
+      "where": {
+        "en_US": "Bar clock",
+        "zh_TW": "Bar 時鐘",
+        "zh_CN": "Bar 时钟"
+      },
+      "shots": [
+        "clock-pill"
+      ],
+      "pill": "clock-pill"
+    },
+    "indicator_tools": {
+      "category": "bar",
+      "icon": "wifi",
+      "about": {
+        "en_US": "Right-click Wi-Fi or Bluetooth for the full menu.",
+        "zh_TW": "右鍵 Wi-Fi 或藍牙圖示，直接開完整選單。",
+        "zh_CN": "右键 Wi-Fi 或蓝牙图标，直接打开完整菜单。"
+      },
+      "where": {
+        "en_US": "Bar status icons",
+        "zh_TW": "Bar 狀態圖示",
+        "zh_CN": "Bar 状态图标"
+      },
+      "shots": []
+    },
+    "adaptive_bar": {
+      "category": "bar",
+      "icon": "fit_width",
+      "about": {
+        "en_US": "Folds icons on narrow screens so nothing overlaps.",
+        "zh_TW": "螢幕太窄時自動收起圖示，不再重疊。",
+        "zh_CN": "屏幕太窄时自动收起图标，不再重叠。"
+      },
+      "where": {
+        "en_US": "Bar",
+        "zh_TW": "Bar",
+        "zh_CN": "Bar"
+      },
+      "shots": []
+    },
+    "idle_modes": {
+      "category": "system",
+      "icon": "coffee",
+      "about": {
+        "en_US": "Lock, screen-off and sleep in three steps.",
+        "zh_TW": "鎖屏、關螢幕、休眠分成三段控制。",
+        "zh_CN": "锁屏、关屏幕、休眠分成三段控制。"
+      },
+      "where": {
+        "en_US": "Sidebar",
+        "zh_TW": "側欄",
+        "zh_CN": "侧栏"
+      },
+      "shots": []
+    },
+    "activewindow_fix": {
+      "category": "system",
+      "icon": "desktop_windows",
+      "about": {
+        "en_US": "Window titles stay right after a monitor swap.",
+        "zh_TW": "換到外接螢幕後，視窗標題照常顯示。",
+        "zh_CN": "换到外接屏幕后，窗口标题照常显示。"
+      },
+      "where": {
+        "en_US": "Bar window title",
+        "zh_TW": "Bar 視窗標題",
+        "zh_CN": "Bar 窗口标题"
+      },
+      "shots": []
+    }
+  }
+}

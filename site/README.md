@@ -12,7 +12,7 @@ visitor picked.
 | `src/palettes.css` | The variables for each wallpaper, made by `tools/previews/palette.mjs` |
 | `src/lib/i18n.tsx` | Every string, zh_TW and en_US. `\|` marks a line-break point, backticks mark code |
 | `src/lib/terminal.ts` | Terminal sessions and QML shown on the page, copied from real `iimod` runs |
-| `src/content/modules.ts` | One-line description, category, and pictures of each module |
+| `src/content/store.json` | One-line description, category, icon, and pictures of each module |
 | `public/previews/` | Module pictures, drawn by the modules through `tools/previews/render.sh` |
 
 A module opens at `#m/<id>`. When its source is newer than its release, the page offers the released
@@ -22,7 +22,8 @@ version and says so.
 
 - `scripts/module-catalog.mjs` — validates every `modules/*/module.json` plus README and derives the landing catalog, module docs routes, and VitePress navigation from that single source.
 - `public/registry.json` — generated deploy artifact. `npm run build` regenerates it automatically from the current checkout; `npm run catalog:check` remains available for CI/review jobs that want to detect an unrefreshed committed artifact.
-- `src/lib/version.ts` — release resolution is separate from source metadata: it reads the canonical Pages `index.json.modules[id]` contract and offers the released package. When the manifest version is newer, the page says that it is not released yet.
+- `scripts/store-catalog.mjs` — builds `catalog.json` when the site is deployed: facts from the manifest inside each released package, wording and pictures from `src/content/`. The store in the shell and this page read the same file. A local build has none and reads the live one.
+- `src/lib/catalog.ts` — offers the released package and shows its facts. When the manifest version is newer, the page says that it is not released yet.
 
 ## Development
 

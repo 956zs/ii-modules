@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::events;
 use crate::exit::{self, bail};
 use crate::hostpatch;
 use crate::hoststate::{self, MutationMode};
@@ -11,7 +12,8 @@ use crate::lint;
 use crate::manifest::{self, Manifest};
 use crate::ops::{
     all_stock_targets, check_deps_conflicts, full_patch_set, load_payload, module_import_ids,
-    project_enabled, recompose_all, validate_payload, wipe_banner, write_index_projection,
+    module_projection, project_enabled, recompose_all, validate_payload, wipe_banner,
+    write_index_projection,
 };
 use crate::patch::{self, PatchInstance};
 use crate::paths;
@@ -21,6 +23,7 @@ use crate::qs;
 use crate::registry::{self, ModuleState};
 use crate::store::{self, BackupSet};
 use crate::translations;
+use crate::trash;
 
 // ---------------------------------------------------------------------------
 // validate / check
@@ -88,21 +91,29 @@ pub fn cmd_check(source: &Path, max_size: u64) -> Result<()> {
 // uninstall / enable / disable
 // ---------------------------------------------------------------------------
 
-pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
+pub fn cmd_uninstall(ids: &[String], cascade: bool) -> Result<()> {
     let mutation = hoststate::mutation_preflight(MutationMode::Normal)?;
     let mut registry = registry::load()?;
     reject_wiped_tree(&registry)?;
-    if registry.get(id).is_none() {
-        return Err(bail(exit::USAGE, format!("module {id:?} is not installed")));
+    let mut victims: Vec<String> = Vec::new();
+    for id in ids {
+        if registry.get(id).is_none() {
+            return Err(bail(exit::USAGE, format!("module {id:?} is not installed")));
+        }
+        if !victims.contains(id) {
+            victims.push(id.clone());
+        }
     }
-    let mut victims = registry.dependent_closure(id);
-    if !victims.is_empty() && !cascade {
-        return Err(bail(
-            exit::DEPENDENCY,
-            format!("modules depend on {id:?}: {victims:?}\nremove them first or pass --cascade"),
-        ));
+    for id in ids {
+        let mut others = registry.dependent_closure(id);
+        others.retain(|other| !victims.contains(other));
+        if !others.is_empty() && !cascade {
+            return Err(exit::still_needed(format!(
+                "modules depend on {id:?}: {others:?}\nremove them first or pass --cascade"
+            )));
+        }
+        victims.append(&mut others);
     }
-    victims.push(id.to_string());
     // Reverse topological: dependents before dependencies.
     let topo = registry.topological_order()?;
     victims.sort_by_key(|v| std::cmp::Reverse(topo.iter().position(|t| t == v)));
@@ -124,6 +135,19 @@ pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
     let stock_targets = all_stock_targets(mutation.host(), &previous_registry, None);
     let backups = begin_uninstall_backup(&victims, &translation_locales, &stock_targets)?;
     println!("removing: {victims:?}");
+    for victim in &victims {
+        events::stage(victim, "remove");
+    }
+    let restorable: Vec<bool> = victims
+        .iter()
+        .map(|victim| {
+            let module = previous_registry.get(victim).expect("present");
+            trash::keep(module)
+                .inspect_err(|error| eprintln!("note: {victim} cannot be restored later: {error}"))
+                .is_ok()
+        })
+        .collect();
+    trash::prune(victims.len());
 
     let result = (|| {
         for victim in &victims {
@@ -159,12 +183,17 @@ pub fn cmd_uninstall(id: &str, cascade: bool) -> Result<()> {
     if let Err(error) = result {
         eprintln!("uninstall failed — rolling back: {error}");
         rollback_uninstall(&backups, &victims, &translation_locales, &stock_targets);
+        victims.iter().for_each(|victim| trash::discard(victim));
         return Err(error);
     }
+    events::set_data(serde_json::json!({
+        "removed": victims,
+        "restorable": restorable.iter().all(|kept| *kept),
+    }));
 
     store::prune_backups(10)?;
     let _ = qs::trigger_reload();
-    println!("✓ uninstalled");
+    println!("✓ uninstalled (undo: iimod restore {})", victims.join(" "));
     Ok(())
 }
 
@@ -197,24 +226,7 @@ fn begin_uninstall_backup(
         )?;
         backups.add_tree(&format!("store/{victim}"), &paths::store_dir().join(victim))?;
     }
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        backups.add(label, &path)?;
-    }
+    backups.add_host()?;
     Ok(backups)
 }
 
@@ -247,24 +259,7 @@ fn rollback_uninstall(
         );
         let _ = backups.restore_tree(&format!("store/{victim}"), &paths::store_dir().join(victim));
     }
-    for (label, path) in [
-        (
-            "host/ModuleHost.qml",
-            paths::host_dir().join("ModuleHost.qml"),
-        ),
-        (
-            "host/ModulesConfig.qml",
-            paths::host_dir().join("ModulesConfig.qml"),
-        ),
-        (
-            "host/ModuleImports.qml",
-            paths::host_dir().join("ModuleImports.qml"),
-        ),
-        ("host/sentinel", paths::host_sentinel()),
-        ("host/current.json", paths::host_current_path()),
-    ] {
-        let _ = backups.restore(label, &path);
-    }
+    backups.restore_host();
 }
 
 /// A module's bar page is a placement choice, not a lifecycle state: no
@@ -420,6 +415,7 @@ pub fn cmd_set_state(id: &str, enable: bool) -> Result<()> {
         ));
     }
 
+    events::stage(id, if enable { "enable" } else { "disable" });
     let mut to_flip = vec![id.to_string()];
     if enable {
         // Auto-enable installed dependency closure.
@@ -513,6 +509,9 @@ fn reject_wiped_tree(registry: &crate::registry::Registry) -> Result<()> {
 
 pub fn cmd_list() -> Result<()> {
     let registry = registry::load()?;
+    events::set_data(serde_json::json!({
+        "modules": registry.modules.iter().map(module_projection).collect::<Vec<_>>(),
+    }));
     wipe_banner(&registry);
     if registry.modules.is_empty() {
         println!("no modules installed");
@@ -540,6 +539,7 @@ pub fn cmd_info(id: &str) -> Result<()> {
     let Some(m) = registry.get(id) else {
         return Err(bail(exit::USAGE, format!("module {id:?} is not installed")));
     };
+    events::set_data(serde_json::to_value(m)?);
     println!("{}", serde_json::to_string_pretty(&m)?);
     Ok(())
 }

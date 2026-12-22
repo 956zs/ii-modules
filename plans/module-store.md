@@ -2,8 +2,11 @@
 
 ## Status
 
-Layout chosen. The website is redesigned on `proto/module-store` and not deployed. The store inside
-the shell has not been started; its spec comes next.
+Built on `feat/module-store`: `iimod` 1.6.0, host generation 7. Waiting for the owner to merge and
+release. The website redesign is live.
+
+Order matters: the merged guides name `iimod install <id>`, so release the CLI right after the merge
+(`tools/release/publish.sh cli --push`).
 
 ## Decisions (owner, 2026-12-22)
 
@@ -29,7 +32,68 @@ Constraints found in the current code:
 
 - Store metadata (one-liner, category, previews) must go in a separate `catalog.json`. `update.rs` rejects
   unknown fields in `index.json`, and SPEC §3 rejects unknown fields in `module.json`.
-- `mutation.lock.v2` is fail-fast, so the store has to queue operations itself.
+- `mutation.lock.v2` was fail-fast; `--wait` now queues on it.
+
+## Spec: the store in Settings > Modules
+
+### Catalog
+
+`https://ii.n1cat.xyz/catalog.json`, written by `release-projection.mjs` in the same run as
+`index.json`. Facts (version, slots, patched files, capabilities, required tools) are read from the
+manifest inside each released package, never from the source tree. The wording, category, icon and
+picture list come from `site/src/content/store.json`, which the website uses too.
+
+- Readers ignore unknown fields and refuse a `catalogVersion` they do not know.
+- Every package and picture carries its sha256. Pictures are cached by that hash.
+- `iimod` keeps the catalog in `~/.cache/iimp` for six hours. An older copy is shown at once and
+  refreshed; without a network it stays usable.
+
+### CLI
+
+| Command | Does |
+|---|---|
+| `iimod search [query]` | Lists the catalog with what is installed and what has an update |
+| `iimod install <id>` | Installs the released package from the catalog, required modules first |
+| `iimod install … --sha256 <hash>` | Refuses any other package: what was shown is what gets installed |
+| `iimod install\|update … --allow-patches-to <files>` | Refuses to change any other stock file and lists it: what was agreed to is what gets changed |
+| `iimod restore <id>` | Brings back a removed module in the version it had, without a network |
+| `iimod guard on\|off\|status` | User path unit that offers a reapply after a dots-hyprland update |
+| `--wait` | Waits for another `iimod` instead of failing |
+| `--json` | Machine output: one JSON object per line, the last one is the result |
+
+### Page
+
+- Tabs: Browse, Installed, Updates, with counts, and one search field.
+- Browse: picture cards by category. Modules without a picture are rows below the grid.
+- Detail: picture left, facts right, fixed action row. Bar modules also show on a strip of the
+  user's own bar.
+- Before installing: a dialog when stock files change (lists them) or a required tool is missing
+  (shows the hint, checks again).
+- Installed: the user's bar with every module in its real order and page, drag to reorder; the list
+  with switches; the selected module's placement and settings.
+- Updates: one by one or all. The guard switch sits here.
+- Removing and installing can be undone from the toast. Undoing an install removes the modules it
+  added, not one that was there before.
+- A repair banner when `iimod verify` finds a problem.
+- Every operation runs outside the settings window, so closing it does not stop an install. They
+  queue on the mutation lock.
+- The page has its own zh_TW and zh_CN wording; it had none before.
+- `index.json` names the `iimod` that wrote it. The page runs that one, because an older copy earlier
+  on the PATH does not know these options.
+- Updating everything keeps going after a failure and reloads the shell once.
+- Settings of a module that was updated after this window had loaded them are not shown: Qt would mix
+  both versions. The page offers to reopen the window.
+- The strip is dark in a light theme too, because the pictures were taken on a dark bar.
+
+### Compatibility
+
+`iimod` 1.2.0 through 1.5.1 cannot read a generation 7 bundle and refuse every change (exit 7). That is
+safer than letting them write the page without its files. The bundle now carries host files by name, so
+a later generation with more files does not break this way again.
+
+### Not in this version
+
+Ratings, accounts, a backend, third-party catalogs, screenshots of the light theme.
 
 ## Website
 
@@ -65,12 +129,7 @@ Read from `pctrade/end4-pC` at `fdbcc08`. It is GPL-3.0 and this repository is M
 
 ## Prototype
 
-`tools/iimod/prototype-store/index.html`, a single page opened in a browser. Previews are drawn, not real
-screenshots, and nothing is installed.
+Three layouts, chosen on 2026-12-22 and since removed (last in `975b101`,
+`tools/iimod/prototype-store/index.html`): A workshop, B list and detail, C try it on the bar.
 
-- `?variant=A` workshop: image grid, full-page detail
-- `?variant=B` list and detail, closest to the current page
-- `?variant=C` try it on the bar: hover shows the module on a mock bar
-
-Verdict: A for browsing and detail, C for the installed page. Delete the prototype once the chosen
-layout is in `ModulesConfig.qml`.
+Verdict: A for browsing and detail, C for the installed page.

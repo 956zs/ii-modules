@@ -192,7 +192,16 @@ sidecar can grow without breaking older packages or newer tools.
   `compose(strip(s), P)` with the module's patches excluded from `P` — this
   is the same exclusion §9 already applies to `incompatible` modules).
 - `uninstall A` with installed dependents is refused (exit 5); `--cascade`
-  removes dependents in reverse topological order after listing them.
+  removes dependents in reverse topological order after listing them. Several
+  ids go in one transaction and may name each other's dependents.
+- Installs that belong together (a module with its catalog dependencies, all
+  updates, a restore) share one lock and go in dependencies first. Every
+  package is validated and its patches are composed before the first change.
+  An install or restore is all or nothing; an update leaves out what fails.
+- A module that only comes along must meet the requirement, is never an older
+  version, never replaces a module from another origin, and never breaks the
+  requirement of a module outside the plan. Otherwise the module that needs it
+  fails with exit 5.
 - `system` entries are binaries that must resolve on `$PATH` (`bin` is a
   basename, no `/`).
 - Conflicts: installation is refused (exit 5) if the new module declares an
@@ -240,6 +249,10 @@ sandbox (§10).
 - Installing any Tier B module requires the explicit `--allow-patches` flag
   (exit 9 otherwise). This is the hard gate; agent workflows add a mandatory
   human-consent review on top (skills).
+- `--allow-patches-to <file,…>` consents to these stock files only, plus those
+  the installed version of the same module patches already. The list may be
+  empty. Any other file in any package of the operation is exit 9 before the
+  first change; what another module patches is no consent.
 
 ### 7.2 Fence grammar
 
@@ -289,6 +302,9 @@ An IIMP tool may write ONLY to:
 3. `~/.config/illogical-impulse/modules/` (`index.json` projection, per-module configs)
 4. `~/.config/illogical-impulse/translations/<locale>.json` (key merge, §8.3)
 5. `~/.local/share/iimp/**` (state root)
+6. `~/.cache/iimp/**` (downloaded catalog and pictures; may be deleted at any time)
+7. `~/.config/systemd/user/iimod-guard.{path,service}`, only while the user has
+   turned `iimod guard` on
 
 Everything else is out of bounds. Package extraction rejects: `..` components,
 absolute paths, symlinks/hardlinks, special files, non-UTF-8 names, setuid bits,
@@ -301,10 +317,13 @@ and > 20 MiB unpacked (overridable with `--max-size`).
   registry.json       # AUTHORITATIVE: schemaVersion, hostVersion, modules[]
                       #   {id, version, state, slots, files{path:sha256},
                       #    patchRecords, translationKeys{locale:[keys]}}
-  lock                # single-writer lock (O_EXCL, pid, stale detection)
+  lock                # permanent fence that stops iimod before 1.2.0
+  mutation.lock.v2    # single-writer lock; `--wait` queues on it
+  host/               # current.json + immutable generations/<n>/ of the host's own files
   journal.json        # in-flight transaction journal
   store/<id>/<ver>/   # pristine module payloads (reapply source)
   pristine/<relpath>  # first-touch snapshots of patched stock files
+  trash/              # the last 10 removed modules, for `iimod restore`
   backups/<ts>/       # pre-mutation copies of every file a transaction touches
   tmp/                # extraction staging
 ```
@@ -382,10 +401,46 @@ same-value locale/source sharing and rejects different-value conflicts.
 | `missing` | expected file absent while host sentinel present | `iimod repair` |
 | `wiped` | host sentinel absent but registry non-empty (dots update ran) | `iimod reapply` |
 | `incompatible` | probe/anchor failed at last reapply | wait for module update; module stays disabled |
+| `blocked-by-dep` | a module it requires is `incompatible` | as above |
 
 Every iimod invocation checks for the wiped state and prints a prominent
 `WIPED — run: iimod reapply` banner. **After every dots-hyprland update, run
 `iimod reapply`.** It is idempotent and safe to run at any time.
+
+The reference tool can offer the reapply by itself: `iimod guard on` installs a
+systemd user path unit that watches `shell.qml` and `settings.qml`. When they
+have been quiet for ten seconds and something installed is missing or damaged,
+it sends a notification with a button. Without that click nothing changes. A
+module that is `incompatible` or `blocked-by-dep` is no reason to ask. When it
+would fit again, `verify` reports `returning`, the Modules page says so, and a
+reapply brings it back switched off.
+
+### 9.1 Machine output (reference tool)
+
+With `--json` every line on stdout is one JSON object. Readers must ignore
+events and fields they do not know. The last line is always the result; without
+one, the run was cut short.
+
+| Event | Fields |
+|---|---|
+| `wait` | another `iimod` holds the lock; this one queued (`--wait`) |
+| `stage` | `id`, `stage`: `download`, `install`, `remove`, `enable`, `disable`, `reapply` |
+| `catalog` | `catalog`: the modules, each with what is installed, missing, and pictured |
+| `result` | `ok`, `code` (§13), `data`; on failure also `kind` and `message` |
+
+`kind` names the exit code: `usage`, `validation`, `incompatible`,
+`dependency`, `needed` (another module needs the one to remove),
+`integrity`, `state`, `anchor`, `needs-allow-patches`, `protocol`,
+`network`, or `internal`.
+
+| Command | `data` |
+|---|---|
+| `install`, `restore` | `added`: modules that were not there before; `updated` |
+| `update` | the same, `updates` (what was found), and `failed`: `id`, `kind`, `message` |
+| `uninstall` | `removed` in order; `restorable` |
+| `reapply` | `issues`: `id` and `reason` of modules that stay off |
+| `verify` | `wiped`, `needsReapply`, `returning` (a module left out before would fit now), `host`, `modules`, `leftovers` |
+| any, with `needs-allow-patches` | `patches`: the files without consent |
 
 ## 10. Threat model (honest)
 
