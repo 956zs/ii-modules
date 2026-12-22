@@ -51,16 +51,29 @@ export function readPackageManifest(bytes, id) {
   throw new Error(`${id}: package has no module.json`)
 }
 
+const inEveryLocale = (text) => (text?.en_US ? { zh_TW: text.en_US, ...text } : text)
+
 /**
- * A released module whose manifest the store cannot show, such as one without a zh_TW name, is left
- * out and reported: it must not keep every other release off the site.
+ * One release must not keep all others off the site. A module without a zh_TW name shows its
+ * English one; one the store cannot show at all is left out. Both are reported.
  */
 function presentable(entry, warn) {
+  const read = (manifest) => ({
+    ...entry,
+    facts: moduleFromManifest(manifest, entry.id, `${entry.id} package`),
+  })
   try {
-    return [{ ...entry, facts: moduleFromManifest(entry.manifest, entry.id, `${entry.id} package`) }]
+    return [read(entry.manifest)]
   } catch (error) {
-    warn(`::warning::catalog.json leaves out ${entry.id} ${entry.version}: ${error.message}`)
-    return []
+    const { name, description } = entry.manifest ?? {}
+    try {
+      const shown = read({ ...entry.manifest, name: inEveryLocale(name), description: inEveryLocale(description) })
+      warn(`::warning::catalog.json shows ${entry.id} ${entry.version} in English: ${error.message}`)
+      return [shown]
+    } catch {
+      warn(`::warning::catalog.json leaves out ${entry.id} ${entry.version}: ${error.message}`)
+      return []
+    }
   }
 }
 

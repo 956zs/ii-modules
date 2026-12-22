@@ -120,15 +120,19 @@ test('buildCatalog refuses a package that disagrees with its release, and a pict
   await assert.rejects(build([entry()], { sizes: {} }), /has no size/)
 })
 
-test('buildCatalog leaves out a module it cannot show and says so', async () => {
+test('one incomplete module does not stop the catalog', async () => {
   const warnings = []
-  const nameless = entry({ id: 'nameless', manifest: manifest({ id: 'nameless', name: { en_US: 'Only English' } }) })
+  const english = { name: { en_US: 'Only English' }, description: { en_US: 'Text.' } }
+  const untranslated = entry({ id: 'untranslated', manifest: manifest({ id: 'untranslated', ...english }) })
+  const nameless = entry({ id: 'nameless', manifest: manifest({ id: 'nameless', name: {} }) })
   const stranger = entry({ id: 'stranger', manifest: null })
-  const catalog = await build([nameless, stranger, entry()], { warn: (line) => warnings.push(line) })
-  assert.deepEqual(catalog.modules.map(({ id }) => id), ['sample'])
-  assert.equal(warnings.length, 2)
-  assert.match(warnings[0], /^::warning::catalog\.json leaves out nameless 1\.2\.0: .*zh_TW/)
-  assert.match(warnings[1], /leaves out stranger/)
+  const catalog = await build([untranslated, nameless, stranger, entry()], { warn: (line) => warnings.push(line) })
+  assert.deepEqual(catalog.modules.map(({ id }) => id), ['sample', 'untranslated'])
+  assert.deepEqual(catalog.modules[1].name, { zh_TW: 'Only English', en_US: 'Only English' })
+  assert.equal(warnings.length, 3)
+  assert.match(warnings[0], /^::warning::catalog\.json shows untranslated 1\.2\.0 in English: .*zh_TW/)
+  assert.match(warnings[1], /leaves out nameless 1\.2\.0/)
+  assert.match(warnings[2], /leaves out stranger/)
 })
 
 test('the real store content builds a catalog whose pictures all exist', async () => {
