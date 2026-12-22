@@ -1,8 +1,27 @@
 # Animation Tuner
 
-Tier A IIMP module for visually editing the writable motion tokens in
-`Appearance.animation`. It does not patch stock files, requires no runtime
-capabilities, and restores startup values when disabled or unloaded.
+Changes how the desktop moves: faster, slower, smoother, bouncier, or not at all. It is a Tier A
+module that sets the writable values in `Appearance.animation`, patches no stock file, and puts the
+stock values back when it is disabled or removed.
+
+## Interaction
+
+Open **Settings > Modules > Installed > Animation Tuner**. A small desktop at the top plays every
+motion with the current values. Each choice applies to the running shell at once and can be undone.
+
+| Choice | Effect |
+|---|---|
+| Speed: Off, Fast, Default, Slow | Sets every duration to 0, 60 %, 100 % or 160 % of stock |
+| Feel: Smooth, Default, Bouncy | Changes the curve of what moves, grows or appears |
+| Adjust one by one | Opens duration and curve of a single motion |
+
+Neither choice is highlighted while single motions differ from it. Choosing one then overwrites the
+durations or the curves of all motions.
+
+In **Adjust one by one** the small desktop plays only the selected motion. Pick a curve by its shape,
+drag its points, move them with the arrow keys (`Shift` for larger steps), or type the numbers. The
+field also reads the four numbers of a CSS or Hyprland Bezier curve. **+** next to the shapes keeps
+the current curve for later.
 
 ## Installation
 
@@ -14,108 +33,56 @@ iimod check modules/animation_tuner/
 iimod install modules/animation_tuner/
 ```
 
-Open the shell settings app with `Super+I` or the shortcut configured by the
-shell. Go to **Modules**, enable **Animation Tuner**, and open its settings.
-Reinstalling from the same source updates the module without removing saved values.
+## Motions
 
-## Quick start
+| Name | Token | Where the stock shell uses it |
+|---|---|---|
+| Slide | `elementMove` | Panels, chat and list items that move or change width |
+| Workspaces | `elementMoveSmall` | Workspace markers in the bar |
+| Appear | `elementMoveEnter` | Overview, on-screen display |
+| Colour | `elementMoveFast` | Hover, toggles and other colour changes |
+| Resize | `elementResize` | Tray menus, desktop clock |
+| Button press | `clickBounce` | Grouped buttons |
+| Scroll | `scroll` | Lists and pages |
 
-1. Select a token such as **Element move**.
-2. Enable **Override this token**.
-3. Edit duration, velocity, or the Bezier handles.
-4. Compare the stock and draft motion in the Move, Resize, and Fade previews.
-5. Click **Apply**. Bound consumers update immediately without a shell restart.
+**Speed** also sets `elementMoveExit`, which nothing in the stock shell uses outside the Settings
+window. **Feel** leaves Colour and Scroll as they are, because an overshoot looks like an error there.
 
-Use **Revert** to discard unapplied edits. **Reset token** removes the selected
-override; clicking **Reset all token overrides** twice restores every stock token
-without deleting Spring Lab values or custom presets.
+## Configuration
 
-## Features
+The settings page writes only `~/.config/illogical-impulse/modules/animation_tuner.json`. The file
+holds one versioned document as a JSON string:
 
-- Search and edit the eight writable animation tokens currently exposed by stock
-  `Appearance.animation`.
-- Configure duration, velocity, and one-to-four-segment cubic Bezier curves.
-- Drag graph handles, enter numeric values, or use arrow keys; `Shift` uses a
-  larger keyboard step.
-- Compare stock and draft values with real QML `NumberAnimation` previews.
-- Save custom curve presets and apply verified stock presets.
-- Set controlled token durations to zero with explicit reduced motion while
-  retaining the saved values.
-- Explore spring parameters with a real QML `SpringAnimation` preview.
+| Key | Default | Description |
+|---|---|---|
+| `reducedMotion` | `false` | Speed: Off. The other values are kept |
+| `overrides` | `{}` | Motions that differ from stock, by token |
+| `customPresets` | `[]` | Saved curves |
+| `springLab` | stock values | Used by 1.0 only; kept unchanged |
 
-## Token coverage
+A damaged file, or one with an unknown schema version, is not applied: the shell keeps its stock motion
+and the settings page says so. Entries for unknown tokens are kept but not applied.
 
-| Token | Duration/Bezier | Velocity | Delay |
-|---|---:|---:|---:|
-| `elementMove` | yes | yes | preview only |
-| `elementMoveSmall` | yes | yes | preview only |
-| `elementMoveEnter` | yes | yes | preview only |
-| `elementMoveExit` | yes | yes | preview only |
-| `elementMoveFast` | yes | yes | preview only |
-| `elementResize` | yes | yes | preview only |
-| `clickBounce` | yes | yes | preview only |
-| `scroll` | yes | no current consumer | preview only |
+## Limitations
 
-## Limits and Spring Lab
+- Some stock components spell out their own animation or use the read-only `Appearance.animationCurves`.
+  A module that patches nothing cannot reach them, so they keep the stock motion. This includes all
+  spring animations.
+- The Settings window is a process of its own and keeps the stock motion.
+- Quickshell 0.2.1 reports no system-wide preference for reduced motion, so **Off** has to be chosen here.
+- The delay of a token and the spring lab of 1.0 only affected its preview and have no controls any more.
 
-Velocity is applied to shell consumers that read the token, but the fixed-distance
-preview does not visualize it. Preview delay is an authoring aid only: a Tier A
-module cannot add delay to stock animations that were instantiated before it loaded.
+## Implementation notes
 
-The host exposes no animation property named `precompute`. Qt evaluates Bezier
-curves directly; spring convergence is controlled by mass, spring strength,
-damping, epsilon, maximum velocity, and modulus. Spring Lab applies those values
-to its preview and restarts it while they are edited.
-
-Spring Lab remains preview-only. The current stock tree declares springs inline
-and also references readonly `Appearance.animationCurves`; an insert-only Tier A
-module cannot replace those expressions safely. For the same reason, Animation
-Tuner does not replace animation factories or claim a partial global delay override.
-
-Quickshell 0.2.1 exposes no documented system reduced-motion preference. The
-module setting is therefore explicit and does not claim to follow an unavailable
-system preference.
-
-## Configuration and validation
-
-The settings fragment writes only:
-
-```text
-~/.config/illogical-impulse/modules/animation_tuner.json
-```
-
-Animation Tuner stores a versioned motion document as a JSON string inside the
-outer settings object:
-
-```json
-{
-  "documentJson": "{\"schemaVersion\":1,\"reducedMotion\":false,\"overrides\":{},\"springLab\":{...},\"customPresets\":[]}"
-}
-```
-
-Use the settings UI instead of editing the escaped string manually. Unknown
-future token records survive a load/save cycle but are not applied until the
-module recognizes the token. Malformed, nonfinite, or unsupported-schema data
-restores startup motion values and is not applied.
-
-Bezier validation rules:
-
-- Lists use Qt's `[c1x,c1y,c2x,c2y,endX,endY,...]` format.
-- The final endpoint is fixed at `(1,1)`.
-- Segment endpoint x values are strictly increasing.
-- Control-point x values stay inside their segment; control points may cross.
-- Y values are limited to `-2..3`, preserving stock overshoot while rejecting
-  unbounded input.
+- A curve is Qt's `[c1x, c1y, c2x, c2y, endX, endY, …]` with one to four segments. It ends at `(1, 1)`,
+  segment ends increase in x, control points stay inside their segment, and y stays within `-2..3`.
+- The velocity of a token follows its duration. Only a few stock sliders and buttons read it.
+- A motion with stock values has no override, so **Default** equals a file that was never changed.
 
 ## Development
 
 ```bash
 node --test modules/animation_tuner/tests/*.test.mjs
-for file in modules/animation_tuner/*.qml; do qmlformat "$file" >/dev/null; done
 iimod validate modules/animation_tuner/
-iimod suggest modules/animation_tuner/
 iimod check modules/animation_tuner/
-iimod pack modules/animation_tuner/ --no-origin
 ```
-
-Source/package verification and live installation are intentionally separate.
