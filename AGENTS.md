@@ -183,7 +183,8 @@ Mutators share `mutation.lock.v2`. They fail at once when it is held, or queue
 for up to 30 minutes with `--wait`, which the Modules page uses. Waiting orders
 transactions, not intentions, so the single live mutation owner rule stays.
 
-Host generation 7 (`iimod` 1.6.0) added the store's own files to the bundle.
+Host generation 7 (`iimod` 1.6.0) added the store's own files to the bundle;
+generation 8 (1.6.1) only changes the page.
 `iimod` 1.2.0 through 1.5.1 cannot read it and refuse every mutation with
 `host bundle manifest corrupt`: upgrade that binary, never edit the bundle. A
 same-generation content collision or corrupt generation bundle must fail closed.
