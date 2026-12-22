@@ -8,12 +8,13 @@
   `feat/androlink-keep-awake` without androlink_status; identical payloads.
 - ⏸ androlink_status and discord_presence stay on their branches until
   `androlink` and `discord-rpc-proxy` are public.
-- ⏳ Release battery_trend 1.3.2, network_traffic 1.8.0, discord_notifs 1.0.3,
-  aula_keys 1.3.0, idle_modes 1.2.1 and inline_reply 1.0.0.
+- ✅ Released battery_trend 1.3.2, network_traffic 1.8.0, discord_notifs 1.0.3,
+  aula_keys 1.3.0, idle_modes 1.2.1 and inline_reply 1.0.0. All six install from
+  the public index into a stock shell copy; `iimod verify` all intact.
 
 ## 2026-12-22 module store prototype
 
-Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
+Branch `proto/module-store` (worktree ../ii-modules-wt-store), merged as #43.
 
 - ✅ Plan, owner decisions and end4-pC findings: `plans/module-store.md`.
 - ✅ Three-layout HTML prototype: `tools/iimod/prototype-store/index.html`;
@@ -24,7 +25,7 @@ Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
 - ✅ `site/` redesigned (React + plain CSS; Tailwind and shadcn/ui removed):
   wallpaper hero with the modules in the page's own bar, image grid, module
   detail at `#m/<id>`, build-a-bar section, real terminal sessions. Docs share
-  the palette. Not deployed; merging to main deploys it.
+  the palette. Live at ii.n1cat.xyz.
 - ✅ `tools/previews/`: redraws all module pictures from an isolated offscreen
   copy of the shell with demo data.
 - ✅ Docs named `iimod remove`, which does not exist; now `iimod uninstall`.
@@ -32,8 +33,6 @@ Branch `proto/module-store` (worktree ../ii-modules-wt-store), not pushed.
 - ✅ battery_trend 1.3.2: the popup shows today's drain; regression test in
   `modules/battery_trend/tests/`. Installed live together with osu_indicator
   1.0.1 and discord_notifs 1.0.3; `iimod verify` all intact. Pictures redrawn.
-- ⏳ After merge: release battery_trend 1.3.2, network_traffic 1.8.0 and
-  discord_notifs 1.0.3 (source is ahead of the site's index).
 - ⏳ Next: store spec (A + C) and `iimod install <id>` / `catalog.json`.
 
 ## 2026-11-16 discord_notifs 1.0.3 (PR #42)
