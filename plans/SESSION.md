@@ -10,6 +10,10 @@ Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, hos
   wrong checksum, update one and all, remove, undo, reorder by drag and arrows, bar pages, vertical
   bar, narrow window, light theme, offline, missing `iimod`, damaged files, closing mid-install, and
   the upgrade from 1.5.1.
+- ✅ Three rounds of independent review: 14, 9 and 5 defects, all fixed; tests in
+  `tests/store_changes.rs`. The worst: undo removed modules that were there before; files could
+  change that nobody had agreed to; backups of one second shared a folder; one update that could not
+  go in stopped another. 193 Rust, 20 page and 62 site tests.
 - ✅ `tools/store-ui/` keeps that isolated window for later work.
 - ✅ README rewritten for users, English README added, prototype removed.
 - ⏸ Not merged, not released, not installed on the live shell: the owner decides. Release the CLI right

@@ -7,6 +7,8 @@
 - 🟢 P3 Module pictures exist only for dark palettes. In a light theme the cards stay dark.
 - 🟢 P3 The website still offers release URLs as install commands, which every `iimod` understands.
   Switch it to `iimod install <id>` some time after 1.6.0 is out.
+- 🟢 P3 If writing a module fails during an update after its new dependency went in, the dependency
+  stays installed. The result lists it in `added`.
 
 ## iimod left Tier B blocks behind on uninstall and upgrade (2026-12-22)
 
