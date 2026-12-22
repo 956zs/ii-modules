@@ -21,7 +21,7 @@ durations or the curves of all motions.
 In **Adjust one by one** the small desktop plays only the selected motion. Pick a curve by its shape,
 drag its points, move them with the arrow keys (`Shift` for larger steps), or type the numbers. The
 field also reads the four numbers of a CSS or Hyprland Bezier curve. **+** next to the shapes keeps
-the current curve for later.
+the current curve for later; the arrow at the end of a row brings its stock value back.
 
 ## Installation
 

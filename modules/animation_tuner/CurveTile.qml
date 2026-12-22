@@ -19,9 +19,9 @@ RippleButton {
     implicitHeight: 48
     padding: 0
     buttonRadius: Appearance.rounding.small
-    colBackground: Appearance.colors.colLayer3
-    colBackgroundHover: Appearance.colors.colLayer3Hover
-    colRipple: Appearance.colors.colLayer3Active
+    colBackground: Appearance.colors.colLayer4
+    colBackgroundHover: Appearance.colors.colLayer4Hover
+    colRipple: Appearance.colors.colLayer4Active
     Accessible.name: root.name
     Keys.onDeletePressed: if (root.removable) root.removed()
 

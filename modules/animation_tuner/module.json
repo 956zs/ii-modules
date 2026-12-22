@@ -68,6 +68,26 @@
         "path": "modules/common/Appearance.qml",
         "pattern": "property QtObject scroll:",
         "reason": "scroll writable animation token"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledSwitch.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledSlider.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledTextInput.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/RippleButton.qml",
+        "reason": "settings page"
       }
     ],
     "testedOn": {

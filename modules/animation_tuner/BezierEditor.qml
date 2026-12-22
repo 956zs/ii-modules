@@ -213,19 +213,33 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 4
 
-        MaterialTextField {
-            id: numbers
-            readonly property string written: MotionMath.formatCurve(root.curve)
+        Rectangle {
             Layout.fillWidth: true
-            Accessible.name: Translation.tr("Curve as numbers")
-            text: written
-            color: MotionMath.parseCurve(text) ? Appearance.colors.colOnLayer1 : Appearance.m3colors.m3error
-            onWrittenChanged: text = written
-            onEditingFinished: {
-                const read = MotionMath.parseCurve(text)
-                // Rounded for reading: leaving the field must not change the curve.
-                if (read && text !== written) root.curveSettled(read)
-                else text = written
+            implicitHeight: 36
+            radius: Appearance.rounding.small
+            color: Appearance.colors.colLayer4
+            border.width: numbers.activeFocus ? 2 : 0
+            border.color: Appearance.colors.colPrimary
+
+            StyledTextInput {
+                id: numbers
+                readonly property string written: MotionMath.formatCurve(root.curve)
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                verticalAlignment: Text.AlignVCenter
+                selectByMouse: true
+                clip: true
+                Accessible.name: Translation.tr("Curve as numbers")
+                text: written
+                color: MotionMath.parseCurve(text) ? Appearance.colors.colOnLayer3 : Appearance.m3colors.m3error
+                onWrittenChanged: text = written
+                onEditingFinished: {
+                    const read = MotionMath.parseCurve(text)
+                    // Rounded for reading: leaving the field must not change the curve.
+                    if (read && text !== written) root.curveSettled(read)
+                    else text = written
+                }
             }
         }
         IconButton {
@@ -239,6 +253,12 @@ ColumnLayout {
             hint: Translation.tr("Remove a point")
             enabled: root.segmentCount > 1
             onClicked: root.removeSegment()
+        }
+        IconButton {
+            symbol: "restart_alt"
+            hint: Translation.tr("Back to default")
+            enabled: !MotionMath.sameCurve(root.baselineCurve, root.curve)
+            onClicked: root.curveSettled(root.baselineCurve)
         }
     }
 }
