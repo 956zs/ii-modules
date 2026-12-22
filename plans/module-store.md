@@ -2,8 +2,11 @@
 
 ## Status
 
-Building the store in the shell on `feat/module-store`: `iimod` 1.6.0, host generation 5.
-The website redesign is live.
+Built on `feat/module-store`: `iimod` 1.6.0, host generation 5. Waiting for the owner to merge and
+release. The website redesign is live.
+
+Order matters: the merged guides name `iimod install <id>`, so release the CLI right after the merge
+(`tools/release/publish.sh cli --push`).
 
 ## Decisions (owner, 2026-12-22)
 
@@ -29,7 +32,7 @@ Constraints found in the current code:
 
 - Store metadata (one-liner, category, previews) must go in a separate `catalog.json`. `update.rs` rejects
   unknown fields in `index.json`, and SPEC §3 rejects unknown fields in `module.json`.
-- `mutation.lock.v2` is fail-fast, so the store has to queue operations itself.
+- `mutation.lock.v2` was fail-fast; `--wait` now queues on it.
 
 ## Spec: the store in Settings > Modules
 
@@ -73,6 +76,18 @@ picture list come from `site/src/content/store.json`, which the website uses too
 - Every operation runs outside the settings window, so closing it does not stop an install. They
   queue on the mutation lock.
 - The page has its own zh_TW and zh_CN wording; it had none before.
+- `index.json` names the `iimod` that wrote it. The page runs that one, because an older copy earlier
+  on the PATH does not know these options.
+- Updating everything keeps going after a failure and reloads the shell once.
+- Settings of a module that was updated after this window had loaded them are not shown: Qt would mix
+  both versions. The page offers to reopen the window.
+- The strip is dark in a light theme too, because the pictures were taken on a dark bar.
+
+### Compatibility
+
+`iimod` 1.2.0 through 1.5.1 cannot read a generation 5 bundle and refuse every change (exit 7). That is
+safer than letting them write the page without its files. The bundle now carries host files by name, so
+a later generation with more files does not break this way again.
 
 ### Not in this version
 
@@ -112,12 +127,7 @@ Read from `pctrade/end4-pC` at `fdbcc08`. It is GPL-3.0 and this repository is M
 
 ## Prototype
 
-`tools/iimod/prototype-store/index.html`, a single page opened in a browser. Previews are drawn, not real
-screenshots, and nothing is installed.
+Three layouts, chosen on 2026-12-22 and since removed (last in `975b101`,
+`tools/iimod/prototype-store/index.html`): A workshop, B list and detail, C try it on the bar.
 
-- `?variant=A` workshop: image grid, full-page detail
-- `?variant=B` list and detail, closest to the current page
-- `?variant=C` try it on the bar: hover shows the module on a mock bar
-
-Verdict: A for browsing and detail, C for the installed page. Delete the prototype once the chosen
-layout is in `ModulesConfig.qml`.
+Verdict: A for browsing and detail, C for the installed page.

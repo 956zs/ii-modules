@@ -1,5 +1,13 @@
 # Issues
 
+## Store page follow-ups (2026-12-22)
+
+- 🟢 P3 Reopening the Settings window lands on its first page, not on Modules: the stock window takes
+  no start page. A host patch could add one.
+- 🟢 P3 Module pictures exist only for dark palettes. In a light theme the cards stay dark.
+- 🟢 P3 The website still offers release URLs as install commands, which every `iimod` understands.
+  Switch it to `iimod install <id>` some time after 1.6.0 is out.
+
 ## iimod left Tier B blocks behind on uninstall and upgrade (2026-12-22)
 
 - ✅ P1 fixed in `iimod` 1.5.1: `uninstall` dropped the module from the registry first and then took
@@ -28,7 +36,7 @@
 ## Concurrent iimod transactions
 
 - ✅ Host downgrade/freshness protection fixed in `iimod` 1.2.0: registry remains schema v2, while `$STATE/host/current.json` selects an immutable monotonic generation bundle containing both host assets and the full target-aware host patch set. New mutators atomically install a permanent exact `1\n` legacy lock fence before switching to stable-inode `flock` on `mutation.lock.v2`, so released old binaries fail before host writes; freshness-aware older binaries reuse a validated newer bundle, future protocols and generation collisions/corruption fail closed, and first migration compares full sentinel plus fence version/content identity.
-- 🟡 P2 remains: `mutation.lock.v2` is still fail-fast instead of bounded/FIFO waiting, so independent development sessions cannot queue mutating transactions or show owner/progress. Continue assigning exactly one live mutation owner until waiting ships.
+- ✅ P2 resolved in `iimod` 1.6.0: `--wait` queues on `mutation.lock.v2` for up to 30 minutes. Before: `mutation.lock.v2` is still fail-fast instead of bounded/FIFO waiting, so independent development sessions cannot queue mutating transactions or show owner/progress. Continue assigning exactly one live mutation owner until waiting ships.
 - 2026-07-29 recurrence evidence: plain `iimod install /tmp/network_traffic-1.6.0.iimod` resolved to the 2026-07-27 `~/.local/bin/iimod` (advertised version 1.1.0, SHA256 `5dba3b1a...`, stale embedded host). At 08:48:33 it rewrote the network_traffic payload, registry, and live 15,877-byte legacy `ModulesConfig.qml`; `verify` again reported intact. The worktree debug/release binaries also advertised 1.1.0 but embedded the 43,975-byte redesign, proving semver alone cannot identify host freshness. This exact released-lock/write sequence is now covered by `legacy_pid1_fence_blocks_released_host_downgrade`; tamper tests cover assets, sentinel, imports, fences, and immutable bundle integrity.
 
 ## Independent product release review
@@ -98,7 +106,8 @@
   `doctor --drop-generation <n>` guarded to generations newer than the last
   released one.
 - 🟢 P3 `ensure_host` writes host assets but never prunes files no longer in
-  the bundle; a renamed asset leaves the old file in `$II/mod/iimp/`.
+  the bundle; a renamed asset leaves the old file in `$II/mod/iimp/`. Since 1.6.0 it does prune
+  `mod/iimp/store/`.
 - 🟢 P3 bar pages reserve the widest page's width; a module that only grows
   on a secondary page also widens the main page. Acceptable for now; a
   per-page width with animated resize would need adaptive_bar to tolerate

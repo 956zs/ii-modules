@@ -1,3 +1,21 @@
+## 2026-12-22 store in Settings > Modules
+
+Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, host generation 5.
+
+- ✅ `catalog.json`: facts from released packages, wording and pictures from the site.
+- ✅ CLI: `search`, `install <id>`, `restore`, `guard`, `--json`, `--wait`; `update` continues past
+  failures and reloads once.
+- ✅ Page: Browse, detail, Installed with the bar strip, Updates; zh_TW, zh_CN and English.
+- ✅ Checked in an isolated window with real packages: install, consent, missing tools, dependencies,
+  wrong checksum, update one and all, remove, undo, reorder by drag and arrows, bar pages, vertical
+  bar, narrow window, light theme, offline, missing `iimod`, damaged files, closing mid-install, and
+  the upgrade from 1.5.1.
+- ✅ `tools/store-ui/` keeps that isolated window for later work.
+- ✅ README rewritten for users, English README added, prototype removed.
+- ⏸ Not merged, not released, not installed on the live shell: the owner decides. Release the CLI right
+  after merging, because the merged guides name its new commands.
+- ⏳ Not tried: a real dots-hyprland update with `guard on`; its units pass `systemd-analyze verify`.
+
 ## 2026-12-22 merges, iimod 1.5.1 and module releases
 
 - ✅ #43 (site) and #39 (aula_keys 1.3.0) merged, #38 closed. The first deploy
