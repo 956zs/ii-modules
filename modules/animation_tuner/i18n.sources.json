@@ -3,30 +3,15 @@
   "declarations": [
     {
       "source": "settings.qml",
-      "expression": "modelData.label",
+      "expression": "motion.label",
       "sources": [
-        "Click bounce",
-        "Element enter",
-        "Element exit",
-        "Element move",
-        "Element resize",
-        "Fast element move",
+        "Appear",
+        "Button press",
+        "Colour",
+        "Resize",
         "Scroll",
-        "Small element move"
-      ]
-    },
-    {
-      "source": "settings.qml",
-      "expression": "root.selectedToken.label",
-      "sources": [
-        "Click bounce",
-        "Element enter",
-        "Element exit",
-        "Element move",
-        "Element resize",
-        "Fast element move",
-        "Scroll",
-        "Small element move"
+        "Slide",
+        "Workspaces"
       ]
     }
   ]

@@ -2,11 +2,12 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Widgets
 import qs.modules.common
 import qs.modules.common.widgets
 import "logic.js" as Logic
 
-/* One installed module: on or off, where it sits, its own settings, remove. */
+/* One installed module: where it sits on the bar, its own settings, remove. */
 Rectangle {
     id: root
 
@@ -23,6 +24,7 @@ Rectangle {
 
     signal closed
     signal detailRequested
+    signal neighbourPicked(string id)
 
     // The module's first place is the rightmost one, or the topmost.
     function move(delta) {
@@ -87,7 +89,9 @@ Rectangle {
                     enabled: !root.store.isBusy(root.moduleId)
                     onClicked: root.store.requestRemove(root.moduleId)
                 }
+                // Beside the list its row has the switch.
                 ModuleSwitch {
+                    visible: root.closable
                     store: root.store
                     moduleId: root.moduleId
                 }
@@ -111,15 +115,34 @@ Rectangle {
                 color: Appearance.colors.colOnSurfaceVariant
             }
 
+            ClippingRectangle {
+                Layout.fillWidth: true
+                visible: root.arranged
+                implicitHeight: strip.implicitHeight + 24
+                radius: Appearance.rounding.normal
+                color: Appearance.colors.colLayer3
+
+                Backdrop {
+                    anchors.fill: parent
+                }
+                BarStrip {
+                    id: strip
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    store: root.store
+                    selectedId: root.moduleId
+                    arrangeable: true
+                    onPicked: id => root.neighbourPicked(id)
+                }
+            }
+
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.arranged && root.neighbours.length > 1
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.store.tr("Position on the bar")
-                    color: Appearance.colors.colOnLayer2
-                }
+                visible: root.arranged
+                spacing: 12
+
                 Segments {
+                    visible: root.neighbours.length > 1
                     readonly property bool upright: root.store.verticalBar
                     choices: upright ? [
                         { value: -1, symbol: "arrow_upward", hint: root.store.tr("Move up"), enabled: root.place > 0 },
@@ -130,33 +153,27 @@ Rectangle {
                     ]
                     onPicked: delta => root.move(delta)
                 }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                visible: root.arranged && !root.store.verticalBar
                 StyledText {
                     Layout.fillWidth: true
+                    visible: !root.store.verticalBar
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
                     text: root.store.tr("Page of the bar")
                     color: Appearance.colors.colOnLayer2
                 }
                 Segments {
+                    visible: !root.store.verticalBar
                     chosen: root.store.pageOf(root.moduleId)
                     choices: Array.from({ length: Math.max(3, root.store.pageOf(root.moduleId) + 1) }, (_, page) =>
                         ({ value: page, label: String(page + 1), hint: root.store.say("Page %1", page + 1) }))
                     onPicked: page => root.store.setPage(root.moduleId, page)
                 }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                visible: root.arranged && root.store.verticalBar
-                StyledText {
+                Item {
+                    visible: root.store.verticalBar
                     Layout.fillWidth: true
-                    text: root.store.tr("Vertical bar")
-                    color: Appearance.colors.colOnLayer2
                 }
                 Segments {
+                    visible: root.store.verticalBar
                     chosen: root.store.placementOf(root.moduleId)
                     choices: [
                         { value: "top", label: root.store.tr("Top"), symbol: "vertical_align_top" },

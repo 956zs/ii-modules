@@ -33,6 +33,7 @@ const zh_TW = {
 
     "Shows up in": "出現在",
     "Bar": "Bar",
+    "Other": "其他",
     "Desktop": "桌面",
     "System files": "系統檔",
     "Changes none": "不修改",
@@ -64,9 +65,7 @@ const zh_TW = {
     "All modules are back in place": "模塊都恢復了",
     "Reapplied. Not working with this desktop version: %1": "已重新套用。目前的桌面版本用不了：%1",
 
-    "Position on the bar": "在 bar 的位置",
     "Page of the bar": "Bar 頁面",
-    "Vertical bar": "直向 bar",
     "Top": "頂部",
     "Above the tray": "托盤上方",
     "Move left": "往左",
@@ -139,6 +138,7 @@ const zh_CN = {
 
     "Shows up in": "出现在",
     "Bar": "Bar",
+    "Other": "其他",
     "Desktop": "桌面",
     "System files": "系统文件",
     "Changes none": "不修改",
@@ -170,9 +170,7 @@ const zh_CN = {
     "All modules are back in place": "模块都恢复了",
     "Reapplied. Not working with this desktop version: %1": "已重新应用。目前的桌面版本用不了：%1",
 
-    "Position on the bar": "在 bar 的位置",
     "Page of the bar": "Bar 页面",
-    "Vertical bar": "竖向 bar",
     "Top": "顶部",
     "Above the tray": "托盘上方",
     "Move left": "往左",

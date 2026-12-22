@@ -313,7 +313,7 @@ tools/release/   獨立 module / iimod CLI release build、verify 腳本
 .claude/skills/  Claude Code project skills ×3
 skills/          portable skill copies ×3
 lib/             共用基礎設施母本（vendored golden masters）
-tools/lib-sync/  ConfigLoader drift checker＋白名單
+tools/lib-sync/  母本副本檢查（ConfigLoader 規則＋白名單、SettingsKit 逐字相同）
 tools/previews/  重畫網站上的模塊圖片（demo 資料、離屏執行）
 site/            網站與文件（Vite＋React、VitePress）
 docs/            模塊開發踩坑手冊（module-dev-gotchas.md）、README 圖片

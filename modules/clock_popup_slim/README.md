@@ -23,7 +23,8 @@
 ~/.config/illogical-impulse/modules/clock_popup_slim.json
 ```
 
-預設只顯示 `HH:mm`、水平 padding 為 `0`，並啟用精簡 popup。
+預設只顯示 `HH:mm`、水平 padding 為 `0`，並啟用精簡 popup。設定頁以目前的時間與日期
+示範各種格式；選「自訂」可輸入其他 Qt 格式。
 
 模塊不修改 shell `config.json` 或全域時間格式。Lock screen、桌面時鐘與其他使用
 `DateTime.time` 的元件不受影響。
@@ -50,8 +51,8 @@
 
 3.0.0 移除 `centerSideWidth` 設定與中央群組寬度 patches，避免與
 [`adaptive_bar`](../adaptive_bar/) 同時綁定同一屬性。需要較窄的中央區時，安裝
-`adaptive_bar` 並設定 **Maximum center side width**；舊設定檔中的
-`centerSideWidth` 不再被讀取。
+`adaptive_bar` 並調整 `centerSideMaxWidth`；舊設定檔中的 `centerSideWidth` 不再被
+讀取。
 
 ## 安裝
 

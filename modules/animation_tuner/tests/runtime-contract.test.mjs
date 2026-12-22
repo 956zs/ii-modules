@@ -47,12 +47,13 @@ test('configuration uses one adapter string with explicit read-only and writer r
 
   assert.match(config, /property bool writable:\s*false/)
   assert.match(config, /property string documentJson:/)
-  assert.match(config, /property string committedJson:/)
-  assert.match(config, /property string draftJson:/)
-  assert.match(config, /property alias storedDocumentJson:/)
-  assert.match(config, /onAdapterUpdated:[\s\S]*if \(root\.writable\)/)
+  assert.match(config, /onAdapterUpdated: \{\s*if \(root\.writable && !root\.materializing\) writeAdapter\(\)/)
+  assert.match(config, /atomicWrites: true/)
+  assert.match(config, /blockWrites: true/)
+  assert.match(config, /if \(!root\.writable\) return false/)
   assert.match(config, /onLoadFailed:[\s\S]*FileViewError\.FileNotFound/)
-  assert.doesNotMatch(config, /property var\s+/)
+  // Quickshell crashes on `property var` inside a JsonAdapter.
+  assert.doesNotMatch(config.slice(config.indexOf('JsonAdapter')), /property var\s+/)
 })
 
 test('controller restores stock values before rejecting invalid configuration', async () => {

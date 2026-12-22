@@ -101,16 +101,8 @@ AI 維度回答「agent processes 實際工作多久」，與「視窗聚焦多�
 
 ## 側欄磁貼
 
-首次加入時，將以下項目放入
-`~/.config/illogical-impulse/config.json` 的
-`sidebar.quickToggles.android.toggles`：
-
-```json
-{"type": "screentime", "size": 1}
-```
-
-設定頁提供可複製的同一行。磁貼之後若在 edit mode 移除，會出現在「未使用」區，
-可直接點擊重新加入；不需要再次手動修改 JSON。
+在設定頁打開磁貼開關，或在快速開關的 edit mode 從「未使用」區點擊加入。兩者寫的都是
+shell `config.json` 的 `sidebar.quickToggles.android.toggles`。
 
 卸載後殘留的 `screentime` toggle 會被 stock delegate 忽略。建議卸載時一併從
 quick-toggle config 移除。

@@ -65,8 +65,9 @@ picture list come from `site/src/content/store.json`, which the website uses too
   user's own bar.
 - Before installing: a dialog when stock files change (lists them) or a required tool is missing
   (shows the hint, checks again).
-- Installed: the user's bar with every module in its real order and page, drag to reorder; the list
-  with switches; the selected module's placement and settings.
+- Installed: the list with switches, modules on the bar first; the selected module's settings. A module
+  on the bar also shows the user's bar with every module in its real order and page, drag to reorder.
+  Until 1.6.0 the bar was above the list for every module; the owner found that confusing.
 - Updates: one by one or all. The guard switch sits here.
 - Removing and installing can be undone from the toast. Undoing an install removes the modules it
   added, not one that was there before.

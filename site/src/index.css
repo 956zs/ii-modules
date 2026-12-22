@@ -695,8 +695,7 @@ html.m-enter .hero__card .actions {
     [data-id='battery_trend'],
     [data-id='screentime'],
     [data-id='memory_center'],
-    [data-id='discord_notifs'],
-    [data-id='animation_tuner']
+    [data-id='discord_notifs']
   )
   .card__stage {
   align-items: start;

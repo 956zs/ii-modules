@@ -38,12 +38,16 @@ creates, edits, publishes, installs, or verifies files.
 ## Vendored Infrastructure
 
 Shared module infrastructure is vendored, never imported across modules.
-Golden masters live in `lib/` (currently `ConfigLoader.template.qml`); fix a
-skeleton bug in the golden master first, then propagate it to module copies.
-CI runs `node tools/lib-sync/check-configloader.mjs`, which enforces skeleton
-invariants on every first-party `ConfigLoader.qml`; declare intentional
-deviations with a reason in `tools/lib-sync/allowlist.json`. `iimod init`
-scaffolds new modules from the golden master. Read
+Golden masters live in `lib/`; fix a bug there first, then propagate it to the
+module copies. `lib/README.md` describes both, and CI checks them:
+
+- `ConfigLoader.template.qml`: `node tools/lib-sync/check-configloader.mjs`
+  enforces skeleton invariants on every first-party `ConfigLoader.qml`; declare
+  intentional deviations with a reason in `tools/lib-sync/allowlist.json`.
+- `SettingsKit.qml`: every settings page is built from it, and every copy is
+  identical. `node tools/lib-sync/check-settingskit.mjs --write` updates them.
+
+`iimod init` scaffolds new modules from the ConfigLoader master. Read
 `docs/module-dev-gotchas.md` before writing or live-testing any module.
 
 ## Store Page
@@ -183,7 +187,8 @@ Mutators share `mutation.lock.v2`. They fail at once when it is held, or queue
 for up to 30 minutes with `--wait`, which the Modules page uses. Waiting orders
 transactions, not intentions, so the single live mutation owner rule stays.
 
-Host generation 7 (`iimod` 1.6.0) added the store's own files to the bundle.
+Host generation 7 (`iimod` 1.6.0) added the store's own files to the bundle;
+generation 8 (1.6.1) only changes the page.
 `iimod` 1.2.0 through 1.5.1 cannot read it and refuse every mutation with
 `host bundle manifest corrupt`: upgrade that binary, never edit the bundle. A
 same-generation content collision or corrupt generation bundle must fail closed.

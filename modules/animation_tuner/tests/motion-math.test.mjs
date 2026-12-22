@@ -7,7 +7,8 @@ async function loadMath() {
   const source = await readFile(new URL('../MotionMath.js', import.meta.url), 'utf8')
   const context = vm.createContext({})
   vm.runInContext(
-    `${source}\nglobalThis.api = { tokenCatalog, defaultDocument, parseDocument, validateDocument, effectiveToken, sampleBezier, migrateDocument }`,
+    `${source}\nglobalThis.api = { tokenCatalog, defaultDocument, parseDocument, validateDocument, effectiveToken, sampleBezier, migrateDocument,
+      SPEEDS, FEELS, motionOf, withMotion, withSpeed, withFeel, speedOf, feelOf, sameCurve, formatCurve, parseCurve, withPoint }`,
     context,
   )
   return context.api
@@ -240,4 +241,116 @@ test('legacy version zero migrates once and unknown future fields survive', asyn
   assert.deepEqual(migrated.overrides.elementMoveFast.bezierCurve, [0.34, 0.8, 0.34, 1, 1, 1])
   assert.deepEqual(migrated.futureField, { keep: true })
   assert.equal(plain(math.parseDocument(JSON.stringify(legacy))).ok, true)
+})
+
+test('default speed and feel leave no trace, whatever was chosen before', async () => {
+  const math = await loadMath()
+  const stock = math.defaultDocument()
+
+  assert.equal(math.speedOf(stock), 'stock')
+  assert.equal(math.feelOf(stock), 'stock')
+  for (const speed of ['off', 'fast', 'slow']) {
+    for (const feel of ['smooth', 'bouncy']) {
+      const changed = math.withFeel(math.withSpeed(stock, speed), feel)
+      assert.equal(math.speedOf(changed), speed)
+      assert.equal(math.feelOf(changed), feel)
+      assert.equal(math.validateDocument(changed).ok, true, `${speed} ${feel}`)
+      assert.deepEqual(plain(math.withFeel(math.withSpeed(changed, 'stock'), 'stock')), plain(stock))
+    }
+  }
+})
+
+test('off stops every motion and gives the chosen values back afterwards', async () => {
+  const math = await loadMath()
+  const tuned = math.withMotion(math.defaultDocument(), 'elementMove', { durationMs: 900 })
+  const off = math.withSpeed(tuned, 'off')
+
+  for (const token of math.tokenCatalog()) assert.equal(math.effectiveToken(off, token.id).durationMs, 0)
+  assert.equal(math.motionOf(off, 'elementMove').durationMs, 900)
+})
+
+test('one motion on its own is neither speed nor feel, and stock values are not stored', async () => {
+  const math = await loadMath()
+  const stock = math.defaultDocument()
+  const longer = math.withMotion(stock, 'elementMove', { durationMs: 700 })
+
+  assert.equal(math.speedOf(longer), '')
+  assert.equal(math.feelOf(longer), 'stock')
+  assert.deepEqual(Object.keys(longer.overrides), ['elementMove'])
+  assert.equal(longer.overrides.elementMove.velocity, Math.round(650 * 500 / 700))
+  assert.deepEqual(plain(stock), plain(math.defaultDocument()), 'the source document is left alone')
+  assert.deepEqual(plain(math.withMotion(longer, 'elementMove', { durationMs: 500 })), plain(stock))
+  assert.deepEqual(plain(math.withMotion(stock, 'futureToken', { durationMs: 5 })), plain(stock))
+
+  const still = math.withMotion(stock, 'elementMove', { durationMs: -5 })
+  assert.equal(still.overrides.elementMove.durationMs, 0)
+  assert.equal(math.validateDocument(still).ok, true)
+  assert.equal(math.validateDocument(math.withMotion(stock, 'clickBounce', { durationMs: 1e9 })).ok, true)
+})
+
+test('speed keeps curves, feel keeps durations, and both keep what this version does not know', async () => {
+  const math = await loadMath()
+  const document = math.withMotion(math.defaultDocument(), 'elementMove', { durationMs: 700, bezierCurve: [0, 0, 1, 1, 1, 1] })
+  document.overrides.futureToken = { enabled: true, mystery: 1 }
+  document.overrides.elementMove.delayMs = 40
+  document.customPresets.push({ name: 'mine', bezierCurve: [0, 0, 1, 1, 1, 1] })
+
+  const fast = math.withSpeed(document, 'fast')
+  assert.equal(math.motionOf(fast, 'elementMove').durationMs, 300)
+  assert.deepEqual(plain(math.motionOf(fast, 'elementMove').bezierCurve), [0, 0, 1, 1, 1, 1])
+  const bouncy = math.withFeel(document, 'bouncy')
+  assert.equal(math.motionOf(bouncy, 'elementMove').durationMs, 700)
+  for (const next of [fast, bouncy]) {
+    assert.deepEqual(plain(next.overrides.futureToken), { enabled: true, mystery: 1 })
+    assert.equal(next.overrides.elementMove.delayMs, 40)
+    assert.equal(next.customPresets.length, 1)
+  }
+})
+
+test('a switched-off entry from an older version counts as stock', async () => {
+  const math = await loadMath()
+  const document = math.withMotion(math.defaultDocument(), 'elementMove', { durationMs: 900 })
+  document.overrides.elementMove.enabled = false
+
+  assert.equal(math.speedOf(document), 'stock')
+  assert.equal(math.motionOf(document, 'elementMove').durationMs, 500)
+})
+
+test('only the bouncy feel goes further than stock does', async () => {
+  const math = await loadMath()
+  const peak = curve => Math.max(...math.sampleBezier(plain(curve), 200).map(point => point.y))
+
+  for (const id of ['elementMove', 'elementMoveSmall', 'clickBounce']) {
+    const stock = math.tokenCatalog().find(token => token.id === id).bezierCurve
+    assert.ok(peak(math.FEELS.smooth[id]) <= 1, `smooth ${id}`)
+    assert.ok(peak(math.FEELS.bouncy[id]) > peak(stock) + 0.03, `bouncy ${id}`)
+  }
+  for (const feel of Object.values(math.FEELS))
+    for (const id of ['elementMoveFast', 'elementMoveExit', 'scroll']) assert.equal(feel[id], undefined)
+})
+
+test('curves are written and read as text, in CSS and Hyprland form too', async () => {
+  const math = await loadMath()
+  const two = math.tokenCatalog().find(token => token.id === 'elementResize').bezierCurve
+
+  assert.equal(math.formatCurve([0.38, 1.21, 0.22, 1, 1, 1]), '0.38, 1.21, 0.22, 1, 1, 1')
+  assert.ok(math.sameCurve(math.parseCurve(math.formatCurve(two)), two))
+  assert.deepEqual(plain(math.parseCurve('cubic-bezier(0.2, 0, 0, 1)')), [0.2, 0, 0, 1, 1, 1])
+  assert.deepEqual(plain(math.parseCurve(' 0.2 0 0 1 ')), [0.2, 0, 0, 1, 1, 1])
+  for (const text of ['', null, 'ease', '1, 2', '0.2, 0, 0, 1, 1', '0.2, 0, 0, 9', '0.2, 0, 0, 1, 1, 0.5', '2, 0, 0, 1'])
+    assert.equal(math.parseCurve(text), null, String(text))
+  assert.equal(math.sameCurve([0, 0], undefined), false)
+})
+
+test('one more point leaves the curve as it was', async () => {
+  const math = await loadMath()
+  for (const curve of [[0.34, 1.56, 0.64, 1, 1, 1], [0, 0, 0, 1, 1, 1], math.tokenCatalog().find(token => token.id === 'elementResize').bezierCurve]) {
+    const more = math.withPoint(curve)
+    const errors = []
+    math.validateDocument({ ...math.defaultDocument(), customPresets: [{ name: 'x', bezierCurve: more }] }).errors.forEach(error => errors.push(error))
+    assert.deepEqual(errors, [])
+    assert.equal(more.length, curve.length + 6)
+    const before = math.sampleBezier(curve, 50)
+    math.sampleBezier(more, 50).forEach((point, index) => assert.ok(Math.abs(point.y - before[index].y) < 0.002, `${curve} at ${point.x}`))
+  }
 })

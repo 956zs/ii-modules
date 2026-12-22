@@ -1,9 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.mod.animation_tuner
 import qs.services
 import "MotionMath.js" as MotionMath
 
@@ -12,99 +10,82 @@ ColumnLayout {
 
     property var curve: [0.2, 0, 0, 1, 1, 1]
     property var baselineCurve: []
-    property real minimumY: -2
-    property real maximumY: 3
     readonly property int segmentCount: Math.floor(curve.length / 6)
+    readonly property real minimumY: -2
+    readonly property real maximumY: 3
+    property bool dragging: false
+    // The visible part. It stays put while a handle is dragged.
+    property real bottomY: -0.25
+    property real topY: 1.25
 
+    // While dragging, then once more when the new curve is final.
     signal curveEdited(var curve)
+    signal curveSettled(var curve)
 
     spacing: 8
 
-    function copyCurve() {
-        return Array.from(root.curve)
+    function fit() {
+        if (root.dragging) return
+        const heights = root.curve.filter((_, index) => index % 2 === 1)
+        root.bottomY = Math.max(root.minimumY, Math.min(-0.25, Math.min(...heights) - 0.25))
+        root.topY = Math.min(root.maximumY, Math.max(1.25, Math.max(...heights) + 0.25))
     }
+
+    onCurveChanged: root.fit()
+    Component.onCompleted: root.fit()
 
     function pointModel() {
         const points = []
         for (let segment = 0; segment < root.segmentCount; ++segment) {
             const offset = segment * 6
-            points.push({ index: offset, segment, kind: "c1", x: root.curve[offset], y: root.curve[offset + 1] })
-            points.push({ index: offset + 2, segment, kind: "c2", x: root.curve[offset + 2], y: root.curve[offset + 3] })
-            if (segment < root.segmentCount - 1)
-                points.push({ index: offset + 4, segment, kind: "end", x: root.curve[offset + 4], y: root.curve[offset + 5] })
+            points.push({ index: offset, end: false }, { index: offset + 2, end: false })
+            if (segment < root.segmentCount - 1) points.push({ index: offset + 4, end: true })
         }
         return points
     }
 
-    function segmentBounds(segment) {
-        const startX = segment === 0 ? 0 : root.curve[segment * 6 - 2]
-        const endX = root.curve[segment * 6 + 4]
-        return { startX, endX }
-    }
-
-    function updatePoint(index, x, y) {
-        const next = root.copyCurve()
+    function pointMoved(index, x, y) {
+        const next = Array.from(root.curve)
         const segment = Math.floor(index / 6)
-        const kindOffset = index % 6
-        const bounds = root.segmentBounds(segment)
-        let minX = bounds.startX
-        let maxX = bounds.endX
-        if (kindOffset === 4) {
-            const previous = segment === 0 ? 0 : next[index - 6]
-            const following = next[index + 6]
-            minX = previous + 0.01
-            maxX = following - 0.01
+        const isEnd = index % 6 === 4
+        let minX = segment === 0 ? 0 : next[segment * 6 - 2]
+        let maxX = next[segment * 6 + 4]
+        if (isEnd) {
+            minX += 0.01
+            maxX = next[index + 6] - 0.01
         }
         next[index] = Math.max(minX, Math.min(maxX, x))
-        next[index + 1] = Math.max(root.minimumY, Math.min(root.maximumY, y))
-        if (kindOffset === 4) {
+        next[index + 1] = Math.max(root.bottomY, Math.min(root.topY, y))
+        if (isEnd) {
             next[index - 2] = Math.min(next[index], next[index - 2])
             next[index + 2] = Math.max(next[index], next[index + 2])
         }
-        root.curveEdited(next)
+        return next
     }
 
-    function adjustPoint(index, dx, dy) {
-        root.updatePoint(index, root.curve[index] + dx, root.curve[index + 1] + dy)
+    function nudge(index, dx, dy) {
+        root.curveSettled(root.pointMoved(index, root.curve[index] + dx, root.curve[index + 1] + dy))
     }
 
     function addSegment() {
         if (root.segmentCount >= 4) return
-        const next = root.copyCurve()
-        const previousEnd = next.length === 0 ? 0 : next[next.length - 2]
-        const previousY = next.length === 0 ? 0 : next[next.length - 1]
-        if (next.length >= 6) {
-            const oldOffset = next.length - 6
-            const splitX = (previousEnd + (oldOffset === 0 ? 0 : next[oldOffset - 2])) / 2
-            const splitY = previousY / 2
-            next[oldOffset + 2] = Math.min(splitX, next[oldOffset + 2])
-            next[oldOffset + 4] = splitX
-            next[oldOffset + 5] = splitY
-            next.push(splitX + (1 - splitX) / 3, splitY, splitX + 2 * (1 - splitX) / 3, 1, 1, 1)
-        } else {
-            next.push(0.2, 0, 0.8, 1, 1, 1)
-        }
-        root.curveEdited(next)
+        root.curveSettled(MotionMath.withPoint(root.curve))
     }
 
     function removeSegment() {
         if (root.segmentCount <= 1) return
-        const next = root.copyCurve()
-        next.splice(next.length - 6, 6)
+        const next = root.curve.slice(0, -6)
         next[next.length - 2] = 1
         next[next.length - 1] = 1
-        root.curveEdited(next)
+        root.curveSettled(next)
     }
 
     Rectangle {
         id: plot
         Layout.fillWidth: true
-        Layout.preferredHeight: 250
-        radius: Appearance.rounding.small
-        color: Appearance.colors.colLayer1
-        border.width: 1
-        border.color: Appearance.colors.colOutlineVariant
-        clip: true
+        Layout.preferredHeight: 200
+        radius: Appearance.rounding.normal
+        color: Appearance.colors.colLayer0
 
         readonly property real padding: 20
         readonly property real plotWidth: width - padding * 2
@@ -114,13 +95,7 @@ ColumnLayout {
             return padding + value * plotWidth
         }
         function mapY(value) {
-            return padding + (root.maximumY - value) / (root.maximumY - root.minimumY) * plotHeight
-        }
-        function unmapX(value) {
-            return (value - padding) / plotWidth
-        }
-        function unmapY(value) {
-            return root.maximumY - (value - padding) / plotHeight * (root.maximumY - root.minimumY)
+            return padding + (root.topY - value) / (root.topY - root.bottomY) * plotHeight
         }
 
         Canvas {
@@ -128,217 +103,162 @@ ColumnLayout {
             anchors.fill: parent
             renderStrategy: Canvas.Cooperative
 
+            readonly property var look: [Appearance.colors.colPrimary, Appearance.colors.colTertiary,
+                Appearance.colors.colOutline, Appearance.colors.colOutlineVariant, root.bottomY, root.topY, root.baselineCurve, root.curve]
+            onLookChanged: requestPaint()
             onAvailableChanged: if (available) requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
 
-            function drawCurve(context, curve, color, baseline) {
-                const samples = MotionMath.sampleBezier(curve, 100)
-                if (samples.length === 0) return
+            function line(context, color, width, points) {
                 context.beginPath()
                 context.strokeStyle = color
-                context.globalAlpha = baseline ? 0.8 : 1
-                context.lineWidth = 2
-                context.moveTo(plot.mapX(samples[0].x), plot.mapY(samples[0].y))
-                for (let i = 1; i < samples.length; ++i)
-                    context.lineTo(plot.mapX(samples[i].x), plot.mapY(samples[i].y))
+                context.lineWidth = width
+                points.forEach((point, index) => index === 0
+                    ? context.moveTo(plot.mapX(point.x), plot.mapY(point.y)) : context.lineTo(plot.mapX(point.x), plot.mapY(point.y)))
                 context.stroke()
-                if (baseline) {
-                    context.fillStyle = color
-                    for (let i = 0; i < samples.length; i += 10) {
-                        context.beginPath()
-                        context.arc(plot.mapX(samples[i].x), plot.mapY(samples[i].y), 2, 0, Math.PI * 2)
-                        context.fill()
-                    }
-                }
-                context.globalAlpha = 1
             }
 
             onPaint: {
                 const context = getContext("2d")
                 context.clearRect(0, 0, width, height)
-                context.strokeStyle = Appearance.colors.colOutline
-                context.lineWidth = 1
-                for (let x = 0; x <= 1; x += 0.25) {
-                    context.beginPath()
-                    context.moveTo(plot.mapX(x), plot.padding)
-                    context.lineTo(plot.mapX(x), plot.height - plot.padding)
-                    context.stroke()
+                for (const y of [0, 1])
+                    canvas.line(context, Appearance.colors.colOutlineVariant, 1, [{ x: 0, y }, { x: 1, y }])
+                if (!MotionMath.sameCurve(root.baselineCurve, root.curve)) {
+                    context.fillStyle = Appearance.colors.colOutline
+                    for (const point of MotionMath.sampleBezier(root.baselineCurve, 48)) {
+                        context.beginPath()
+                        context.arc(plot.mapX(point.x), plot.mapY(point.y), 1.5, 0, Math.PI * 2)
+                        context.fill()
+                    }
                 }
-                for (let y = -2; y <= 3; ++y) {
-                    context.strokeStyle = y === 0 || y === 1
-                        ? Appearance.colors.colOnSurfaceVariant : Appearance.colors.colOutlineVariant
-                    context.lineWidth = y === 0 || y === 1 ? 2 : 1
-                    context.beginPath()
-                    context.moveTo(plot.padding, plot.mapY(y))
-                    context.lineTo(plot.width - plot.padding, plot.mapY(y))
-                    context.stroke()
+                let start = { x: 0, y: 0 }
+                for (let at = 0; at < root.curve.length; at += 6) {
+                    const end = { x: root.curve[at + 4], y: root.curve[at + 5] }
+                    canvas.line(context, Appearance.colors.colTertiary, 1, [start, { x: root.curve[at], y: root.curve[at + 1] }])
+                    canvas.line(context, Appearance.colors.colTertiary, 1, [end, { x: root.curve[at + 2], y: root.curve[at + 3] }])
+                    start = end
                 }
-                if (root.baselineCurve.length > 0)
-                    drawCurve(context, root.baselineCurve, Appearance.colors.colOnSurfaceVariant, true)
-                drawCurve(context, root.curve, Appearance.colors.colPrimary, false)
-
-                context.strokeStyle = Appearance.colors.colTertiary
-                context.lineWidth = 1
-                let startX = 0
-                let startY = 0
-                for (let segment = 0; segment < root.segmentCount; ++segment) {
-                    const offset = segment * 6
-                    context.beginPath()
-                    context.moveTo(plot.mapX(startX), plot.mapY(startY))
-                    context.lineTo(plot.mapX(root.curve[offset]), plot.mapY(root.curve[offset + 1]))
-                    context.moveTo(plot.mapX(root.curve[offset + 4]), plot.mapY(root.curve[offset + 5]))
-                    context.lineTo(plot.mapX(root.curve[offset + 2]), plot.mapY(root.curve[offset + 3]))
-                    context.stroke()
-                    startX = root.curve[offset + 4]
-                    startY = root.curve[offset + 5]
-                }
-            }
-
-            Connections {
-                target: root
-                function onCurveChanged() { canvas.requestPaint() }
-                function onBaselineCurveChanged() { canvas.requestPaint() }
+                canvas.line(context, Appearance.colors.colPrimary, 3, MotionMath.sampleBezier(root.curve, 100))
             }
         }
 
+        // By count: a new list on every move would destroy the handle under the pointer.
         Repeater {
-            model: root.pointModel()
+            model: root.pointModel().length
             delegate: Rectangle {
                 id: handle
-                required property var modelData
                 required property int index
-                property var dragStartCurve: []
+                readonly property var point: root.pointModel()[index] ?? { index: 0, end: false }
+                readonly property real pointX: root.curve[point.index] ?? 0
+                readonly property real pointY: root.curve[point.index + 1] ?? 0
+                property var from: ({ x: 0, y: 0 })
 
-                x: plot.mapX(modelData.x) - width / 2
-                y: plot.mapY(modelData.y) - height / 2
-                width: modelData.kind === "end" ? 16 : 18
-                height: width
-                radius: width / 2
-                color: activeFocus ? Appearance.colors.colTertiary : Appearance.colors.colPrimary
-                border.width: 2
-                border.color: Appearance.colors.colLayer0
+                x: plot.mapX(pointX) - width / 2
+                y: plot.mapY(pointY) - height / 2
+                width: 20
+                height: 20
+                radius: handle.point.end ? 5 : 10
+                color: handle.point.end ? Appearance.colors.colPrimary : Appearance.colors.colTertiary
+                border.width: activeFocus || area.hovered || drag.active ? 3 : 0
+                border.color: Appearance.colors.colOnLayer0
                 activeFocusOnTab: true
 
                 Accessible.role: Accessible.Slider
-                Accessible.name: Translation.tr("Bezier %1 point for segment %2").arg(modelData.kind).arg(modelData.segment + 1)
-                Accessible.description: Translation.tr("Coordinates %1, %2. Use arrow keys to adjust; hold Shift for larger steps")
-                    .arg(modelData.x.toFixed(2)).arg(modelData.y.toFixed(2))
-                Accessible.onIncreaseAction: root.adjustPoint(modelData.index, 0.01, 0)
-                Accessible.onDecreaseAction: root.adjustPoint(modelData.index, -0.01, 0)
+                Accessible.name: Translation.tr("Point %1 of the curve").arg(handle.index + 1)
+                Accessible.description: Translation.tr("%1, %2. The arrow keys move it, with Shift further.")
+                    .arg(handle.pointX.toFixed(2)).arg(handle.pointY.toFixed(2))
+                Accessible.onIncreaseAction: root.nudge(handle.point.index, 0, 0.01)
+                Accessible.onDecreaseAction: root.nudge(handle.point.index, 0, -0.01)
 
                 Keys.onPressed: event => {
                     const step = event.modifiers & Qt.ShiftModifier ? 0.1 : 0.01
-                    if (event.key === Qt.Key_Left) root.adjustPoint(modelData.index, -step, 0)
-                    else if (event.key === Qt.Key_Right) root.adjustPoint(modelData.index, step, 0)
-                    else if (event.key === Qt.Key_Up) root.adjustPoint(modelData.index, 0, step)
-                    else if (event.key === Qt.Key_Down) root.adjustPoint(modelData.index, 0, -step)
+                    if (event.key === Qt.Key_Left) root.nudge(handle.point.index, -step, 0)
+                    else if (event.key === Qt.Key_Right) root.nudge(handle.point.index, step, 0)
+                    else if (event.key === Qt.Key_Up) root.nudge(handle.point.index, 0, step)
+                    else if (event.key === Qt.Key_Down) root.nudge(handle.point.index, 0, -step)
                     else return
                     event.accepted = true
                 }
 
+                HoverHandler {
+                    id: area
+                    cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                }
                 TapHandler {
                     onTapped: handle.forceActiveFocus()
                 }
                 DragHandler {
                     id: drag
                     target: null
-                    onActiveChanged: if (active) handle.dragStartCurve = root.copyCurve()
-                    onTranslationChanged: {
-                        if (!active || handle.dragStartCurve.length === 0) return
-                        const sourceX = handle.dragStartCurve[handle.modelData.index]
-                        const sourceY = handle.dragStartCurve[handle.modelData.index + 1]
-                        root.updatePoint(
-                            handle.modelData.index,
-                            sourceX + translation.x / plot.plotWidth,
-                            sourceY - translation.y / plot.plotHeight * (root.maximumY - root.minimumY)
-                        )
+                    onActiveChanged: {
+                        if (active) {
+                            handle.from = { x: handle.pointX, y: handle.pointY }
+                            root.dragging = true
+                            return
+                        }
+                        root.dragging = false
+                        root.curveSettled(Array.from(root.curve))
+                        root.fit()
                     }
+                    onActiveTranslationChanged: if (active) root.curveEdited(root.pointMoved(handle.point.index,
+                        handle.from.x + activeTranslation.x / plot.plotWidth,
+                        handle.from.y - activeTranslation.y / plot.plotHeight * (root.topY - root.bottomY)))
                 }
             }
         }
     }
 
-    ColumnLayout {
+    RowLayout {
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 4
 
-        Flow {
+        Rectangle {
             Layout.fillWidth: true
-            spacing: 8
+            implicitHeight: 36
+            radius: Appearance.rounding.small
+            color: Appearance.colors.colLayer4
+            border.width: numbers.activeFocus ? 2 : 0
+            border.color: Appearance.colors.colPrimary
 
-            Rectangle {
-                width: 18
-                height: 2
-                color: Appearance.colors.colPrimary
-            }
-            StyledText {
-                text: Translation.tr("Draft")
-                color: Appearance.colors.colOnSurfaceVariant
-                font.pixelSize: Appearance.font.pixelSize.smaller
-            }
-            Rectangle {
-                width: 18
-                height: 1
-                color: Appearance.colors.colOnSurfaceVariant
-            }
-            StyledText {
-                text: Translation.tr("Stock baseline")
-                color: Appearance.colors.colOnSurfaceVariant
-                font.pixelSize: Appearance.font.pixelSize.smaller
-            }
-        }
-        Flow {
-            Layout.fillWidth: true
-            spacing: 8
-
-            RippleButton {
-                enabled: root.segmentCount < 4
-                buttonText: Translation.tr("Add segment")
-                onClicked: root.addSegment()
-            }
-            RippleButton {
-                enabled: root.segmentCount > 1
-                buttonText: Translation.tr("Remove segment")
-                onClicked: root.removeSegment()
-            }
-        }
-    }
-
-    Repeater {
-        model: root.pointModel()
-        delegate: RowLayout {
-            required property var modelData
-            required property int index
-            Layout.fillWidth: true
-            spacing: 8
-
-            StyledText {
-                Layout.preferredWidth: 96
-                text: Translation.tr("Segment %1 %2").arg(modelData.segment + 1).arg(modelData.kind)
-                color: Appearance.colors.colOnSurfaceVariant
-                font.pixelSize: Appearance.font.pixelSize.smaller
-            }
-            MaterialTextField {
-                Layout.fillWidth: true
-                Accessible.name: Translation.tr("Segment %1 %2 X coordinate").arg(modelData.segment + 1).arg(modelData.kind)
-                text: Number(modelData.x).toFixed(3)
-                validator: DoubleValidator { bottom: 0; top: 1; decimals: 3 }
+            StyledTextInput {
+                id: numbers
+                readonly property string written: MotionMath.formatCurve(root.curve)
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                verticalAlignment: Text.AlignVCenter
+                selectByMouse: true
+                clip: true
+                Accessible.name: Translation.tr("Curve as numbers")
+                text: written
+                color: MotionMath.parseCurve(text) ? Appearance.colors.colOnLayer3 : Appearance.m3colors.m3error
+                onWrittenChanged: text = written
                 onEditingFinished: {
-                    const value = Number(text)
-                    if (Number.isFinite(value)) root.updatePoint(modelData.index, value, modelData.y)
+                    const read = MotionMath.parseCurve(text)
+                    // Rounded for reading: leaving the field must not change the curve.
+                    if (read && text !== written) root.curveSettled(read)
+                    else text = written
                 }
             }
-            MaterialTextField {
-                Layout.fillWidth: true
-                Accessible.name: Translation.tr("Segment %1 %2 Y coordinate").arg(modelData.segment + 1).arg(modelData.kind)
-                text: Number(modelData.y).toFixed(3)
-                validator: DoubleValidator { bottom: root.minimumY; top: root.maximumY; decimals: 3 }
-                onEditingFinished: {
-                    const value = Number(text)
-                    if (Number.isFinite(value)) root.updatePoint(modelData.index, modelData.x, value)
-                }
-            }
+        }
+        IconButton {
+            symbol: "add"
+            hint: Translation.tr("Add a point")
+            enabled: root.segmentCount < 4
+            onClicked: root.addSegment()
+        }
+        IconButton {
+            symbol: "remove"
+            hint: Translation.tr("Remove a point")
+            enabled: root.segmentCount > 1
+            onClicked: root.removeSegment()
+        }
+        IconButton {
+            symbol: "restart_alt"
+            hint: Translation.tr("Back to default")
+            enabled: !MotionMath.sameCurve(root.baselineCurve, root.curve)
+            onClicked: root.curveSettled(root.baselineCurve)
         }
     }
 }

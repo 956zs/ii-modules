@@ -11,7 +11,7 @@
     "zh_TW": "整合進 stock 電池指示器的長期電量趨勢與分析。原生彈窗會被本模塊的資訊超集取代，點擊 stock 電量環直接開啟詳情面板；側欄磁貼可在編輯模式加入，可選 bar 趨勢線預設關閉。",
     "zh_CN": "集成进 stock 电池指示器的长期电量趋势与分析。原生弹窗会被本模块的信息超集替代，点击 stock 电量环直接打开详情面板；侧栏磁贴可在编辑模式添加，可选 bar 趋势线默认关闭。"
   },
-  "version": "1.3.2",
+  "version": "1.4.0",
   "authors": ["nlcat"],
   "license": "MIT",
   "slots": ["bar", "window"],
@@ -31,13 +31,14 @@
       {"type": "file-contains", "path": "modules/ii/bar/BatteryIndicator.qml", "pattern": "id: batteryPopup", "reason": "stable anchor used to neutralize the stock popup instance"},
       {"type": "file-exists", "path": "modules/ii/bar/BatteryPopup.qml", "reason": "stock popup being replaced must remain available and untouched for transactional restoration"},
       {"type": "file-exists", "path": "modules/common/widgets/StyledRectangularShadow.qml", "reason": "detail panel drop shadow"},
-      {"type": "file-exists", "path": "modules/common/widgets/ConfigSpinBox.qml", "reason": "numeric settings control"},
-      {"type": "file-exists", "path": "modules/common/widgets/ConfigSwitch.qml", "reason": "boolean settings control"},
-      {"type": "file-exists", "path": "modules/common/widgets/MaterialTextField.qml", "reason": "battery name setting"},
       {"type": "file-contains", "path": "GlobalStates.qml", "pattern": "property bool sidebarRightOpen", "reason": "IPC entry closes the sidebar before opening the panel"},
       {"type": "file-contains", "path": "modules/ii/sidebarRight/quickToggles/androidStyle/AndroidToggleDelegateChooser.qml", "pattern": "roleValue: \"antiFlashbang\"", "reason": "stable sidebar tile delegate anchor"},
       {"type": "file-exists", "path": "modules/ii/sidebarRight/quickToggles/androidStyle/AndroidQuickToggleButton.qml", "reason": "stock component instantiated by the tile delegate"},
-      {"type": "file-contains", "path": "modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml", "pattern": "id: unusedRows", "reason": "stable edit-mode re-add anchor"}
+      {"type": "file-contains", "path": "modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml", "pattern": "id: unusedRows", "reason": "stable edit-mode re-add anchor"},
+      {"type": "file-exists", "path": "modules/common/widgets/StyledSwitch.qml", "reason": "settings page"},
+      {"type": "file-exists", "path": "modules/common/widgets/StyledSlider.qml", "reason": "settings page"},
+      {"type": "file-exists", "path": "modules/common/widgets/StyledTextInput.qml", "reason": "settings page"},
+      {"type": "file-exists", "path": "modules/common/widgets/RippleButton.qml", "reason": "settings page"}
     ],
     "testedOn": {"dotsCommit": "446504ad42", "qsVersion": "0.2.1"}
   },

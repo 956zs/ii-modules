@@ -17,7 +17,7 @@ use crate::paths;
 use crate::registry::{self, Lock};
 
 /// 5 and 6 were a page that was never released, but machines have them.
-pub const HOST_GENERATION: u32 = 7;
+pub const HOST_GENERATION: u32 = 8;
 
 /// The settings page is made of these, in `mod/iimp/store/`. A folder of its
 /// own keeps them out of the running shell: only the settings window loads it.

@@ -58,6 +58,11 @@ jobs:
       - name: Check ConfigLoader drift against golden master
         run: node tools/lib-sync/check-configloader.mjs
 
+      - name: Check that every SettingsKit copy is current
+        run: |
+          node tools/lib-sync/check-settingskit.mjs
+          node --test tools/lib-sync/settingskit.test.mjs
+
       - name: Check module translations
         run: tools/iimod/target/debug/iimod i18n check --all --deny-orphans
 

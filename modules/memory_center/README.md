@@ -55,12 +55,8 @@ qs -c ii ipc --any-display call memory_center toggle
 `showBar: false` 會讓 host layout 跳過 bar 元件，不留下空白。IPC handler 與 detail
 panel 仍可使用；bar 隱藏且面板關閉時，`/proc/meminfo` 輪詢也會停止。
 
-快速開關編輯模式會在磁貼缺席時，於「未使用」區提供 `memory_center`。舊版 shell
-可手動把以下項目加入 `sidebar.quickToggles.android.toggles`：
-
-```json
-{"type": "memory_center", "size": 1}
-```
+在設定頁打開磁貼開關，或在快速開關的編輯模式從「未使用」區點擊加入。兩者寫的都是 shell
+`config.json` 的 `sidebar.quickToggles.android.toggles`。
 
 移除磁貼與卸載模塊是兩件事。卸載後，殘留的 config 項目只會被 stock delegate
 忽略；建議一併從快速開關設定移除。

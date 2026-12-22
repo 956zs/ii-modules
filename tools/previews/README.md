@@ -18,7 +18,8 @@ The run takes one to two minutes. Working files stay in `~/.cache/ii-previews/<l
 
 - `qs`, `node`, `jq`, `magick`, `dbus-run-session`, and `iimod`; `matugen` for a new wallpaper
 - An installed illogical-impulse shell with the modules to draw. The pictures show the versions
-  installed on this machine, not the source in `modules/`
+  installed on this machine, not the source in `modules/`. `PREVIEWS_SOURCE="<id> <id>"` takes those
+  modules from the source instead, for a release that is not out yet
 
 ## Data and behavior
 

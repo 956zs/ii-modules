@@ -1,170 +1,137 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.modules.common
-import qs.modules.common.widgets
-import qs.services
 import qs.mod.clock_popup_slim
+import qs.services
 
-ColumnLayout {
-    spacing: 4
+// Options live in ~/.config/illogical-impulse/modules/clock_popup_slim.json.
+// They are for the horizontal bar; the vertical one keeps its own clock.
+SettingsKit.Page {
+    id: page
+
+    readonly property var timeFormats: ["HH:mm", "HH:mm:ss", "h:mm AP"]
+    readonly property var dateFormats: ["ddd, dd/MM", "ddd, MM/dd", "yyyy-MM-dd"]
+    readonly property date now: new Date()
+    property bool ownTime: false
+    property bool ownDate: false
+
+    // Each format is shown as what it makes of the present moment.
+    function examples(formats) {
+        return formats.map(format => ({ value: format, label: Qt.locale().toString(page.now, format) }))
+            .concat([{ value: "", label: Translation.tr("Custom") }]);
+    }
 
     ConfigLoader {
-        id: config
+        id: cfg
     }
 
-    StyledText {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        color: Appearance.colors.colOnSurfaceVariant
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        wrapMode: Text.WordWrap
-        text: Translation.tr("These options customize the horizontal bar clock. The vertical bar keeps its stock layout.")
-    }
+    SettingsKit.Group {
+        title: Translation.tr("Time")
 
-    ConfigSwitch {
-        text: Translation.tr("Show date on the bar")
-        buttonIcon: "calendar_month"
-        checked: config.options.showDate
-        onCheckedChanged: {
-            if (config.ready && !config.materializing)
-                config.options.showDate = checked;
+        SettingsKit.Choice {
+            id: time
+            readonly property bool own: page.ownTime || !page.timeFormats.includes(cfg.options.timeFormat)
+            label: Translation.tr("Format")
+            chosen: own ? "" : cfg.options.timeFormat
+            choices: page.examples(page.timeFormats)
+            onPicked: value => {
+                page.ownTime = value === "";
+                if (value !== "")
+                    cfg.options.timeFormat = value;
+            }
+        }
+        SettingsKit.Words {
+            visible: time.own
+            label: Translation.tr("Own format")
+            hint: Translation.tr("HH hour, mm minute, ss second, AP for 12 hours")
+            text: cfg.options.timeFormat
+            placeholder: "HH:mm"
+            onEdited: value => cfg.options.timeFormat = value
         }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        Layout.rightMargin: 8
-        spacing: 10
+    SettingsKit.Group {
+        title: Translation.tr("Date")
 
-        StyledText {
-            text: Translation.tr("Time format")
-            color: Appearance.colors.colOnSecondaryContainer
+        SettingsKit.Toggle {
+            label: Translation.tr("Show on the bar")
+            checked: cfg.options.showDate
+            onToggled: value => cfg.options.showDate = value
         }
-        MaterialTextField {
-            Layout.fillWidth: true
-            placeholderText: "HH:mm"
-            text: config.options.timeFormat
-            onEditingFinished: config.options.timeFormat = text
+        SettingsKit.Choice {
+            id: date
+            readonly property bool own: page.ownDate || !page.dateFormats.includes(cfg.options.dateFormat)
+            visible: cfg.options.showDate
+            label: Translation.tr("Format")
+            chosen: own ? "" : cfg.options.dateFormat
+            choices: page.examples(page.dateFormats)
+            onPicked: value => {
+                page.ownDate = value === "";
+                if (value !== "")
+                    cfg.options.dateFormat = value;
+            }
         }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        Layout.rightMargin: 8
-        spacing: 10
-        enabled: config.options.showDate
-
-        StyledText {
-            text: Translation.tr("Date format")
-            color: Appearance.colors.colOnSecondaryContainer
+        SettingsKit.Words {
+            visible: cfg.options.showDate && date.own
+            label: Translation.tr("Own format")
+            hint: Translation.tr("ddd weekday, d day, M month, MMM its name, yyyy year")
+            text: cfg.options.dateFormat
+            placeholder: "ddd, dd/MM"
+            onEdited: value => cfg.options.dateFormat = value
         }
-        MaterialTextField {
-            Layout.fillWidth: true
-            placeholderText: "ddd, dd/MM"
-            text: config.options.dateFormat
-            onEditingFinished: config.options.dateFormat = text
-        }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        Layout.rightMargin: 8
-        spacing: 10
-        enabled: config.options.showDate
-
-        StyledText {
-            text: Translation.tr("Separator")
-            color: Appearance.colors.colOnSecondaryContainer
-        }
-        MaterialTextField {
-            Layout.fillWidth: true
-            placeholderText: "•"
-            text: config.options.separator
-            onEditingFinished: config.options.separator = text
+        SettingsKit.Words {
+            visible: cfg.options.showDate
+            label: Translation.tr("Between time and date")
+            text: cfg.options.separator
+            onEdited: value => cfg.options.separator = value
         }
     }
 
-    StyledText {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        color: Appearance.colors.colOnSurfaceVariant
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        wrapMode: Text.WordWrap
-        text: Translation.tr("Qt date/time patterns are supported. Use HH:mm for a 24-hour clock, hh:mm AP for a 12-hour clock, and add :ss for seconds.")
-    }
-
-    ConfigSpinBox {
-        icon: "space_bar"
-        text: Translation.tr("Content spacing (px)")
-        value: config.options.contentSpacing
-        from: 0
-        to: 24
-        stepSize: 1
-        onValueChanged: {
-            if (config.ready && !config.materializing)
-                config.options.contentSpacing = value;
+    SettingsKit.Group {
+        SettingsKit.Toggle {
+            label: Translation.tr("Short popup")
+            hint: Translation.tr("Without uptime and To Do")
+            checked: cfg.options.slimPopup
+            onToggled: value => cfg.options.slimPopup = value
         }
     }
 
-    ConfigSpinBox {
-        icon: "width_normal"
-        text: Translation.tr("Horizontal padding (px)")
-        value: config.options.horizontalPadding
-        from: 0
-        to: 32
-        stepSize: 1
-        onValueChanged: {
-            if (config.ready && !config.materializing)
-                config.options.horizontalPadding = value;
-        }
-    }
+    SettingsKit.Group {
+        title: Translation.tr("Size and spacing")
+        foldable: true
 
-    ConfigSpinBox {
-        icon: "text_fields"
-        text: Translation.tr("Time text size offset (px)")
-        value: config.options.timeSizeOffset
-        from: -4
-        to: 8
-        stepSize: 1
-        onValueChanged: {
-            if (config.ready && !config.materializing)
-                config.options.timeSizeOffset = value;
+        SettingsKit.Number {
+            label: Translation.tr("Size of the time")
+            value: cfg.options.timeSizeOffset
+            from: -4
+            to: 8
+            unit: "px"
+            onEdited: value => cfg.options.timeSizeOffset = value
         }
-    }
-
-    ConfigSpinBox {
-        icon: "format_size"
-        text: Translation.tr("Date text size offset (px)")
-        enabled: config.options.showDate
-        value: config.options.dateSizeOffset
-        from: -4
-        to: 8
-        stepSize: 1
-        onValueChanged: {
-            if (config.ready && !config.materializing)
-                config.options.dateSizeOffset = value;
+        SettingsKit.Number {
+            visible: cfg.options.showDate
+            label: Translation.tr("Size of the date")
+            value: cfg.options.dateSizeOffset
+            from: -4
+            to: 8
+            unit: "px"
+            onEdited: value => cfg.options.dateSizeOffset = value
         }
-    }
-
-    ConfigSwitch {
-        text: Translation.tr("Slim hover popup")
-        buttonIcon: "unfold_less"
-        checked: config.options.slimPopup
-        onCheckedChanged: {
-            if (config.ready && !config.materializing)
-                config.options.slimPopup = checked;
+        SettingsKit.Number {
+            visible: cfg.options.showDate
+            label: Translation.tr("Space between the parts")
+            value: cfg.options.contentSpacing
+            from: 0
+            to: 24
+            unit: "px"
+            onEdited: value => cfg.options.contentSpacing = value
         }
-    }
-
-    StyledText {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        color: Appearance.colors.colOnSurfaceVariant
-        font.pixelSize: Appearance.font.pixelSize.smaller
-        wrapMode: Text.WordWrap
-        text: Translation.tr("When enabled, the hover popup hides system uptime and To Do. Disable it to restore the complete stock popup.")
+        SettingsKit.Number {
+            label: Translation.tr("Space on both sides")
+            value: cfg.options.horizontalPadding
+            from: 0
+            to: 32
+            unit: "px"
+            onEdited: value => cfg.options.horizontalPadding = value
+        }
     }
 }

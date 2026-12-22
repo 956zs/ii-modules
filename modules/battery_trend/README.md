@@ -74,6 +74,9 @@ iimod install modules/battery_trend/ --allow-patches
 | `keepSessions` | boolean | `true` | - | 保留近期充放電 sessions |
 | `batteryName` | string | `auto` | sysfs 名稱或 `auto` | 指定電池；自動模式優先採 UPower `nativePath` |
 
+設定頁的磁貼開關寫入 shell `config.json` 的 `sidebar.quickToggles.android.toggles`，
+與快速開關編輯模式相同。
+
 既有設定檔中的 `showBar` 會保留原值；只有缺少該 key 的新安裝使用 `false`。
 `histState` 是模塊管理的內部歷史 blob，不是一般使用者設定。
 

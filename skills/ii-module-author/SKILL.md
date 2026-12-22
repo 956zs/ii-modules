@@ -19,7 +19,9 @@ module, read `docs/module-dev-gotchas.md` for known runtime pitfalls.
    `~/.config/quickshell/ii/` while authoring a module.
 4. Runtime UI payload is QML. `bar.qml` roots a visual Item, preferably
    `BarGroup`; `main.qml` roots `Scope`, `PanelWindow`, or `LazyLoader`;
-   `settings.qml` roots an Item/Layout fragment.
+   `settings.qml` roots an Item/Layout fragment, built from an unchanged copy of
+   `lib/SettingsKit.qml` as `lib/README.md` describes; keep
+   `node tools/lib-sync/check-settingskit.mjs` green.
 5. Direct `BarGroup` children must be visual `QQuickItem`s. Non-visual helpers
    such as `FileView`, `QtObject`, `Timer`, `Process`, `JsonAdapter`, and
    module-local components rooted in those types must live inside a visual

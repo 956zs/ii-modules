@@ -41,6 +41,8 @@ edit("mod/battery_trend/BatteryLogic.qml", (s) => s.replace("dev: UPower.display
 edit("mod/memory_center/MemInfo.qml", (s) => s.replace('"/proc/meminfo"', `"${fx}/meminfo"`));
 edit("mod/network_traffic/TrafficLogic.qml", (s) => s.replace('"/proc/net/dev"', `"${fx}/netdev"`).replace("    id: root\n", '    id: root\n    Component.onCompleted: SnapReg.obj("traffic", root)\n').replace("import Quickshell.Io\n", "import Quickshell.Io\nimport qs.modules.common\n"));
 edit("mod/network_traffic/AppTraffic.qml", (s) => s.replace("    id: root\n", '    id: root\n    Component.onCompleted: SnapReg.obj("apps", root)\n').replace(/import Quickshell\n/, "import Quickshell\nimport qs.modules.common\n"));
+// One moment of the animation, the same in every palette.
+edit("mod/animation_tuner/MotionStage.qml", (s) => s.replace("running: root.visible", "running: false").replace(/property bool (panelOpen|switched|toggled|grown): false/g, "property bool $1: true"));
 edit("services/ResourceUsage.qml", (s) => s.replace(/"\/proc\/meminfo"/, `"${fx}/meminfo"`).replace(/"\/proc\/stat"/, `"${fx}/stat"`));
 edit("modules/ii/bar/BarContent.qml", (s) => {
   for (const [id, n] of [["leftSectionRowLayout", "bar-left"], ["middleSection", "bar-middle"], ["rightSidebarButton", "bar-tray"]])

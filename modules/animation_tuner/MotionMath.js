@@ -2,7 +2,8 @@ function tokenCatalog() {
     return [
         {
             id: "elementMove",
-            label: "Element move",
+            label: "Slide",
+            symbol: "open_with",
             factory: "number",
             delayCoverage: "preview",
             durationMs: 500,
@@ -11,7 +12,8 @@ function tokenCatalog() {
         },
         {
             id: "elementMoveSmall",
-            label: "Small element move",
+            label: "Workspaces",
+            symbol: "steppers",
             factory: "number",
             delayCoverage: "preview",
             durationMs: 350,
@@ -20,7 +22,8 @@ function tokenCatalog() {
         },
         {
             id: "elementMoveEnter",
-            label: "Element enter",
+            label: "Appear",
+            symbol: "login",
             factory: "number",
             delayCoverage: "preview",
             durationMs: 400,
@@ -29,7 +32,9 @@ function tokenCatalog() {
         },
         {
             id: "elementMoveExit",
-            label: "Element exit",
+            // Only the Settings window uses it, which this module does not reach.
+            label: "",
+            symbol: "",
             factory: "number",
             delayCoverage: "preview",
             durationMs: 200,
@@ -38,7 +43,8 @@ function tokenCatalog() {
         },
         {
             id: "elementMoveFast",
-            label: "Fast element move",
+            label: "Colour",
+            symbol: "palette",
             factory: "number-color",
             delayCoverage: "preview",
             durationMs: 200,
@@ -47,7 +53,8 @@ function tokenCatalog() {
         },
         {
             id: "elementResize",
-            label: "Element resize",
+            label: "Resize",
+            symbol: "aspect_ratio",
             factory: "number",
             delayCoverage: "preview",
             durationMs: 300,
@@ -56,7 +63,8 @@ function tokenCatalog() {
         },
         {
             id: "clickBounce",
-            label: "Click bounce",
+            label: "Button press",
+            symbol: "touch_app",
             factory: "number",
             delayCoverage: "preview",
             durationMs: 400,
@@ -66,6 +74,7 @@ function tokenCatalog() {
         {
             id: "scroll",
             label: "Scroll",
+            symbol: "swipe_vertical",
             factory: "none",
             delayCoverage: "preview",
             durationMs: 200,
@@ -333,4 +342,130 @@ function sampleBezier(curve, steps) {
         points.push({ x, y: Math.abs(stableY) < 1e-12 ? 0 : stableY })
     }
     return points
+}
+
+// Factors on the stock durations, for every motion at once.
+const SPEEDS = { fast: 0.6, stock: 1, slow: 1.6 }
+
+// Curves for every motion at once. Only what moves or grows gets another one:
+// colours, scrolling and leaving keep the stock curve in each feel.
+const FEELS = {
+    smooth: {
+        elementMove: [0.05, 0.7, 0.1, 1, 1, 1],
+        elementMoveSmall: [0.05, 0.7, 0.1, 1, 1, 1],
+        clickBounce: [0.05, 0.7, 0.1, 1, 1, 1]
+    },
+    stock: {},
+    bouncy: {
+        elementMove: [0.34, 1.56, 0.64, 1, 1, 1],
+        elementMoveSmall: [0.34, 1.9, 0.6, 1, 1, 1],
+        elementMoveEnter: [0.34, 1.35, 0.64, 1, 1, 1],
+        elementResize: [0.34, 1.4, 0.64, 1, 1, 1],
+        clickBounce: [0.34, 2.2, 0.6, 1, 1, 1]
+    }
+}
+
+// The motions somebody can see change.
+function shownMotions() {
+    return tokenCatalog().filter(token => token.label !== "")
+}
+
+function stockMotion(id) {
+    return tokenCatalog().find(token => token.id === id) ?? null
+}
+
+function sameCurve(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+        && a.every((value, index) => Math.abs(value - b[index]) < 0.0005)
+}
+
+// What a motion does now: its own values, or the stock ones. Off is not in here.
+function motionOf(document, id) {
+    const stock = stockMotion(id)
+    const stored = document?.overrides?.[id]
+    const own = stored && stored.enabled === true ? stored : stock
+    return { durationMs: own.durationMs, bezierCurve: copy(own.bezierCurve) }
+}
+
+// A copy of the document in which one motion has other values. The one that
+// ends up as stock has no entry, so "default" is the same as never touched.
+function withMotion(document, id, patch) {
+    const next = copy(document)
+    const stock = stockMotion(id)
+    if (!stock) return next
+    const motion = Object.assign(motionOf(document, id), patch)
+    motion.durationMs = Math.max(0, Math.min(10000, Math.round(motion.durationMs)))
+    if (motion.durationMs === stock.durationMs && sameCurve(motion.bezierCurve, stock.bezierCurve)) {
+        delete next.overrides[id]
+        return next
+    }
+    next.overrides[id] = {
+        enabled: true,
+        easingKind: "bezier",
+        durationMs: motion.durationMs,
+        delayMs: next.overrides[id]?.enabled === true ? next.overrides[id].delayMs : 0,
+        // A few sliders go by velocity instead of duration.
+        velocity: Math.min(10000, Math.round(stock.velocity * stock.durationMs / Math.max(1, motion.durationMs))),
+        bezierCurve: copy(motion.bezierCurve)
+    }
+    return next
+}
+
+function withSpeed(document, speed) {
+    let next = copy(document)
+    next.reducedMotion = speed === "off"
+    if (!SPEEDS[speed]) return next
+    for (const token of tokenCatalog())
+        next = withMotion(next, token.id, { durationMs: token.durationMs * SPEEDS[speed] })
+    return next
+}
+
+function feelCurve(feel, id) {
+    return copy(FEELS[feel][id] ?? stockMotion(id).bezierCurve)
+}
+
+function withFeel(document, feel) {
+    if (!FEELS[feel]) return copy(document)
+    let next = copy(document)
+    for (const token of tokenCatalog())
+        next = withMotion(next, token.id, { bezierCurve: feelCurve(feel, token.id) })
+    return next
+}
+
+// The choice the document amounts to, or "" when single motions differ from it.
+function speedOf(document) {
+    if (document?.reducedMotion === true) return "off"
+    return Object.keys(SPEEDS).find(speed => shownMotions().every(token =>
+        motionOf(document, token.id).durationMs === Math.round(token.durationMs * SPEEDS[speed]))) ?? ""
+}
+
+function feelOf(document) {
+    return Object.keys(FEELS).find(feel => shownMotions().every(token =>
+        sameCurve(motionOf(document, token.id).bezierCurve, feelCurve(feel, token.id)))) ?? ""
+}
+
+// The same curve with one more point, halfway along its last segment.
+function withPoint(curve) {
+    const at = curve.length - 6
+    const start = at === 0 ? [0, 0] : curve.slice(at - 2, at)
+    const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+    const c1 = curve.slice(at, at + 2), c2 = curve.slice(at + 2, at + 4), end = curve.slice(at + 4)
+    const a = middle(start, c1), b = middle(c1, c2), c = middle(c2, end)
+    const ab = middle(a, b), bc = middle(b, c)
+    return curve.slice(0, at).concat(a, ab, middle(ab, bc), bc, c, end)
+}
+
+function formatCurve(curve) {
+    return (curve ?? []).map(value => String(Math.round(value * 1000) / 1000)).join(", ")
+}
+
+// Reads what formatCurve writes, and the four numbers of CSS and Hyprland.
+// null when it is not a curve.
+function parseCurve(text) {
+    const words = String(text ?? "").replace(/cubic-bezier|[()\[\]]/g, " ").split(/[\s,]+/).filter(word => word !== "")
+    const curve = words.map(Number)
+    if (curve.length === 4) curve.push(1, 1)
+    const errors = []
+    validateCurve(curve, "curve", errors)
+    return errors.length === 0 ? curve : null
 }

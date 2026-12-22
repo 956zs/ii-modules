@@ -166,7 +166,9 @@ Rectangle {
                             iconSize: Appearance.font.pixelSize.large
                             color: root.store.barInk
                         }
+                        // A name is much wider than what the module draws.
                         StyledText {
+                            visible: chip.selected || chip.guest
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.store.nameOf(chip.modelData)
                             color: root.store.barInk
@@ -196,6 +198,7 @@ Rectangle {
                         hoverEnabled: root.arrangeable
                         cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                         drag.target: chip
+                        preventStealing: true
                         drag.axis: Drag.XAxis
                         drag.threshold: 6
                         drag.minimumX: 0

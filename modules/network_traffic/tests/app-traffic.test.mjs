@@ -780,7 +780,7 @@ test('popup labels pktz as a best-effort estimate in every user-facing surface',
   const zhCN = JSON.parse(await readFile(new URL('../translations/zh_CN.json', import.meta.url), 'utf8'))
 
   assert.match(popupSource, /Translation\.tr\("eBPF estimate"\)/)
-  assert.match(settingsSource, /Translation\.tr\("Uses pktz for a best-effort eBPF payload estimate/)
+  assert.match(settingsSource, /Translation\.tr\("Estimated; uses more battery"\)/)
   assert.match(manifest.description.en_US, /best-effort pktz eBPF payload estimate/)
   assert.match(manifest.description.zh_TW, /盡力估算/)
   assert.equal(zhTW['eBPF estimate'], 'eBPF 估算')

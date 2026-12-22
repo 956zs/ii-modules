@@ -72,6 +72,10 @@ protocol cannot check for you.
   (see `tools/iimod/tests/modules-config-ui.test.mjs`).
 - A `list<string>` property is not an array to JavaScript: `Array.isArray` is
   false and `concat` nests it. Copy it with `Array.from`.
+- A list read into a `property var` is a copy: `push` and `splice` on it are lost
+  without an error. Read `Config.options…toggles` anew where it is changed.
+- A one-word source such as `Bar` may already be in the shell's or the user's
+  dictionary, whose value wins over the module's. Use a phrase that is yours.
 - `action` is a FINAL property of `AbstractButton`; a subclass that declares
   its own fails to load.
 - An inactive `Loader` keeps the implicit height it had in a layout. Bind

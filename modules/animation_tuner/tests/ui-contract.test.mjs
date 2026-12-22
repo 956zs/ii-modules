@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
+import vm from 'node:vm'
 
 const moduleRoot = new URL('../', import.meta.url)
 
@@ -8,108 +9,67 @@ async function read(name) {
   return readFile(new URL(name, moduleRoot), 'utf8')
 }
 
-test('settings owns a validated draft with apply, revert, token reset, and reset all', async () => {
+test('every choice is saved at once, checked first, and can be undone', async () => {
   const source = await read('settings.qml')
+  const save = source.slice(source.indexOf('function save('), source.indexOf('function undo('))
+  const undo = source.slice(source.indexOf('function undo('), source.indexOf('function change('))
 
-  assert.match(source, /ConfigLoader\s*{[\s\S]*writable:\s*true/)
-  assert.match(source, /property var draftDocument:/)
-  assert.match(source, /function applyDraft\(\)/)
-  assert.match(source, /MotionMath\.validateDocument\(root\.draftDocument\)/)
-  assert.match(source, /const serialized = JSON\.stringify\(root\.draftDocument\)/)
-  assert.match(source, /cfg\.commit\(serialized\)/)
-  assert.match(source, /root\.loadedCommittedJson = serialized/)
-  assert.match(source, /function revertDraft\(\)/)
-  assert.match(source, /function resetSelectedToken\(\)/)
-  assert.match(source, /function resetAll\(\)[\s\S]*next\.overrides = \{\}/)
-  assert.doesNotMatch(source, /function resetAll\(\)[\s\S]{0,240}MotionMath\.defaultDocument\(\)/)
-  assert.match(source, /property string loadError:/)
-  assert.match(source, /No unapplied changes/)
+  assert.match(source, /ConfigLoader\s*{[\s\S]*?writable:\s*true/)
+  assert.ok(save.indexOf('MotionMath.validateDocument(next).ok') < save.indexOf('cfg.commit(serialized)'))
+  assert.match(save, /root\.past = root\.past\.concat\(\[before\]\)/)
+  assert.match(undo, /if \(root\.past\.length === 0\) return/)
+  assert.match(undo, /cfg\.commit\(before\)/)
+  assert.doesNotMatch(source, /Translation\.tr\("(?:Apply|Revert)"\)/)
 })
 
-test('settings exposes search, all eight tokens, honest delay coverage, and reduced-motion disclosure', async () => {
+test('a file changed by something else is read again, the own write is not', async () => {
   const source = await read('settings.qml')
 
-  assert.match(source, /placeholderText:\s*Translation\.tr\("Search animation tokens"\)/)
-  assert.match(source, /MotionMath\.tokenCatalog\(\)/)
-  assert.match(source, /Preview-only delay/)
-  assert.match(source, /fixed-distance preview does not represent it/)
-  assert.match(source, /No matching animation tokens/)
-  assert.match(source, /does not change inline spring animations or direct readonly curve references/)
-  assert.match(source, /Reduced motion/)
+  assert.match(source, /onDocumentJsonChanged: if \(ready && documentJson !== root\.savedJson\) root\.load\(documentJson\)/)
+  const save = source.slice(source.indexOf('function save('), source.indexOf('function undo('))
+  assert.ok(save.indexOf('root.savedJson = serialized') < save.indexOf('cfg.commit(serialized)'))
 })
 
-test('selected token tabs and primary actions use paired dynamic foreground tokens', async () => {
-  const source = await read('settings.qml')
+test('dragging only previews; the value is saved on release', async () => {
+  const [settings, editor] = await Promise.all([read('settings.qml'), read('BezierEditor.qml')])
 
-  assert.match(
-    source,
-    /delegate:\s*RippleButton\s*{[\s\S]*?toggled:\s*root\.selectedTokenId === modelData\.id[\s\S]*?contentItem:\s*StyledText\s*{[\s\S]*?color:\s*tokenButton\.toggled\s*\?\s*Appearance\.colors\.colOnPrimary\s*:\s*Appearance\.colors\.colOnLayer1/,
-  )
-  assert.match(
-    source,
-    /buttonText:\s*Translation\.tr\("Apply"\)[\s\S]*?colBackground:\s*Appearance\.colors\.colPrimary[\s\S]*?contentItem:\s*StyledText\s*{[\s\S]*?color:\s*Appearance\.colors\.colOnPrimary/,
-  )
-  assert.doesNotMatch(source, /(?:color|colBackground|colBackgroundHover):\s*(?:"#[0-9a-fA-F]{3,8}"|"black"|"white")/)
+  assert.match(settings, /onCurveEdited: curve => root\.draft = /)
+  assert.match(settings, /onCurveSettled: curve => root\.save\(/)
+  assert.match(settings, /onPressedChanged: if \(!pressed\) root\.save\(root\.draft\)/)
+  assert.match(editor, /onActiveTranslationChanged: if \(active\) root\.curveEdited\(/)
+  assert.match(editor, /root\.dragging = false\s+root\.curveSettled\(/)
 })
 
-test('Bezier editor supports multi-segment graph, pointer drag, keyboard adjustment, and numeric alternatives', async () => {
+test('every motion on offer has a name, a symbol and a part on the stage', async () => {
+  const [math, stage, sources] = await Promise.all([read('MotionMath.js'), read('MotionStage.qml'), read('i18n.sources.json')])
+  const context = vm.createContext({})
+  vm.runInContext(`${math}\nglobalThis.shown = shownMotions()`, context)
+  const shown = JSON.parse(JSON.stringify(context.shown))
+
+  assert.equal(shown.length, 7)
+  assert.ok(!shown.some(motion => motion.id === 'elementMoveExit'))
+  assert.ok(shown.every(motion => motion.symbol !== ''))
+  assert.deepEqual(JSON.parse(sources).declarations.map(one => one.sources), [shown.map(motion => motion.label).sort()])
+  for (const { id } of shown) assert.match(stage, new RegExp(`${id}: \\(\\) => `), id)
+})
+
+test('the stage rests while nobody sees it', async () => {
+  assert.match(await read('MotionStage.qml'), /Timer\s*{\s*id: clock[\s\S]*?running: root\.visible/)
+})
+
+test('the curve can be changed by pointer, keyboard and numbers', async () => {
   const source = await read('BezierEditor.qml')
 
-  assert.match(source, /Canvas\s*{/)
-  assert.match(source, /MotionMath\.sampleBezier/)
   assert.match(source, /onAvailableChanged:[\s\S]*requestPaint\(\)/)
   assert.match(source, /DragHandler\s*{/)
   assert.match(source, /Keys\.onPressed/)
-  assert.match(source, /Accessible\.name/)
-  assert.match(source, /MaterialTextField\s*{/)
-  assert.match(source, /Add segment/)
-  assert.match(source, /Remove segment/)
+  assert.match(source, /Accessible\.name: Translation\.tr\("Curve as numbers"\)/)
+  assert.match(source, /MotionMath\.parseCurve\(text\)/)
+  // A new model on every move would destroy the handle under the pointer.
+  assert.match(source, /model: root\.pointModel\(\)\.length/)
 })
 
-test('preview uses actual Qt animations and offers synchronized compare and restart', async () => {
-  const source = await read('MotionPreview.qml')
-
-  assert.match(source, /NumberAnimation\s*{/)
-  assert.match(source, /SpringAnimation\s*{/)
-  assert.doesNotMatch(source, /property var baseline:/)
-  assert.match(source, /property var baselineMotion:/)
-  assert.match(source, /function restart\(\)/)
-  assert.match(source, /springDelay\.stop\(\)/)
-  assert.match(source, /root\.resettingSpring = true[\s\S]*root\.springAtEnd = false[\s\S]*root\.resettingSpring = false/)
-  assert.match(source, /Behavior on x\s*{[\s\S]*enabled:\s*!root\.resettingSpring/)
-  assert.match(source, /onDraftPreviewSignatureChanged:[\s\S]*previewRestart\.restart\(\)/)
-  assert.doesNotMatch(source, /onDraftChanged:/)
-  assert.match(source, /Timer\s*{[\s\S]*id:\s*previewRestart/)
-  assert.match(source, /Compare baseline/)
-  assert.match(source, /Spring Lab/)
-  assert.match(source, /preview only/)
-  assert.doesNotMatch(source, /Qt\.createQmlObject/)
-})
-
-test('dense toolbars wrap instead of forcing the settings card wider', async () => {
-  const [settings, editor, preview] = await Promise.all([
-    read('settings.qml'),
-    read('BezierEditor.qml'),
-    read('MotionPreview.qml'),
-  ])
-
-  assert.match(settings, /columns:\s*width >= 520 \? 2 : 1/)
-  assert.match(settings, /Flow\s*{[\s\S]*Confirm reset all token overrides[\s\S]*Apply/)
-  assert.match(editor, /Flow\s*{[\s\S]*Stock baseline/)
-  assert.match(editor, /Flow\s*{[\s\S]*Add segment[\s\S]*Remove segment/)
-  assert.match(preview, /Flow\s*{[\s\S]*Compare baseline[\s\S]*Replay/)
-})
-
-test('presets include only verified stock curves and custom preset operations', async () => {
-  const source = await read('settings.qml')
-
-  for (const name of [
-    'Expressive fast', 'Expressive default', 'Expressive slow', 'Expressive effects',
-    'Emphasized', 'Emphasized accelerate', 'Emphasized decelerate',
-    'Standard', 'Standard accelerate', 'Standard decelerate',
-  ]) {
-    assert.match(source, new RegExp(name))
-  }
-  assert.match(source, /function saveCustomPreset\(\)/)
-  assert.match(source, /function deleteCustomPreset\(index\)/)
+test('colours come from the theme', async () => {
+  for (const name of (await readdir(moduleRoot)).filter(name => name.endsWith('.qml')))
+    assert.doesNotMatch(await read(name), /(?:[cC]olor|colBackground\w*):\s*"(?:#|black|white)/, name)
 })

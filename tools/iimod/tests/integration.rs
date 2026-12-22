@@ -12,7 +12,7 @@ use common::{hash_tree, sha256_bytes, write_stock_tree, World};
 /// Mirrors `hoststate::HOST_GENERATION` of the binary under test. Fixtures
 /// derive "newer" and "stale" generations from it, and
 /// `newer_candidate_upgrades_older_descriptor` fails if the two drift apart.
-const CURRENT_HOST_GENERATION: u64 = 7;
+const CURRENT_HOST_GENERATION: u64 = 8;
 
 /// Republish the current host bundle under another generation or protocol,
 /// optionally with another settings page. Returns that page's bytes.
