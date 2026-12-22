@@ -2,8 +2,7 @@
 
 ## Status
 
-Built on `feat/module-store`: `iimod` 1.6.0, host generation 7. Waiting for the owner to merge and
-release. The website redesign is live.
+Merged as #49 and released as `iimod` 1.6.0 (host generation 7) on 2026-12-22.
 
 Order matters: the merged guides name `iimod install <id>`, so release the CLI right after the merge
 (`tools/release/publish.sh cli --push`).

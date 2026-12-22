@@ -1,7 +1,7 @@
 ## 2026-12-22 store in Settings > Modules
 
-Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, host generation 7
-(5 and 6 went to the unreleased `feat/iimod-modules-page-redesign`, which is installed on the live shell).
+Merged as #49, released as `iimod/v1.6.0`, installed on the live shell. Host generation 7: 5 and 6 went
+to the unreleased `feat/iimod-modules-page-redesign`, which was installed there before.
 
 - ✅ `catalog.json`: facts from released packages, wording and pictures from the site.
 - ✅ CLI: `search`, `install <id>`, `restore`, `guard`, `--json`, `--wait`; `update` continues past
@@ -18,8 +18,9 @@ Branch `feat/module-store` (worktree ../ii-modules-wt-store). `iimod` 1.6.0, hos
   go in stopped another. 195 Rust, 20 page and 62 site tests.
 - ✅ `tools/store-ui/` keeps that isolated window for later work.
 - ✅ README rewritten for users, English README added, prototype removed.
-- ⏸ Not merged, not released, not installed on the live shell: the owner decides. Release the CLI right
-  after merging, because the merged guides name its new commands.
+- ✅ Live upgrade from 1.5.1 tried on a copy first: 16 modules, same states, `iimod verify` all intact.
+- ✅ #49 was merged while its last CI run was red. The cause was a race in an `idle_modes` test on a slow
+  runner; the run on `main` passed before the release, and the test now waits for the right moment.
 - ⏳ Not tried: a real dots-hyprland update with `guard on`; its units pass `systemd-analyze verify`.
 
 ## 2026-12-22 merges, iimod 1.5.1 and module releases
