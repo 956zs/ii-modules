@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 use walkdir::WalkDir;
 
+use crate::exit::{self, bail};
 use crate::paths;
 
 pub fn sha256_bytes(bytes: &[u8]) -> String {
@@ -171,11 +172,20 @@ impl BackupSet {
         Self::create_in(&paths::backups_dir())
     }
 
+    /// A folder of its own even when one process needs several within a
+    /// second. Names sort by age, which is what `prune_backups` goes by.
     pub fn create_in(base: &Path) -> Result<BackupSet> {
+        std::fs::create_dir_all(base)?;
         let stamp = format!("{}-{}", crate::registry::now_epoch(), std::process::id());
-        let dir = base.join(stamp);
-        std::fs::create_dir_all(&dir)?;
-        Ok(BackupSet { dir })
+        for number in 0..10_000 {
+            let dir = base.join(format!("{stamp}-{number:04}"));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(BackupSet { dir }),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(bail(exit::INTERNAL, "no free name for a backup"))
     }
 
     /// Back up an absolute file path, keyed by a stable relative label.
@@ -271,6 +281,20 @@ mod tests {
         copy_tree(&src, &dest).unwrap();
         assert_eq!(hash_tree(&src).unwrap(), hash_tree(&dest).unwrap());
         assert_eq!(hash_tree(&src).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn backups_of_one_second_do_not_share_a_folder() {
+        let base = std::env::temp_dir().join(format!("iimp-bak-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let sets: Vec<PathBuf> = (0..12)
+            .map(|_| BackupSet::create_in(&base).unwrap().dir)
+            .collect();
+        let mut names = sets.clone();
+        names.sort();
+        names.dedup();
+        assert_eq!(names, sets, "all different, and sorted by age");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
