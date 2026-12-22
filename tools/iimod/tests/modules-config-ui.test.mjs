@@ -224,6 +224,7 @@ test('a module’s settings load on demand and never mix two versions', () => {
   const panel = sources['store/InstalledPanel.qml']
   assert.match(panel, /active: !!root\.module\?\.settings && !root\.outdated/)
   assert.match(panel, /Quickshell\.shellPath\(`mod\/\$\{root\.moduleId\}\/\$\{root\.module\.settings\}`\)/)
+  assert.match(panel, /onLoaded: root\.store\.noteSettings\(root\.moduleId\)/)
   assert.match(panel, /root\.store\.reopenWindow\(\)/)
 })
 

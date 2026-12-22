@@ -180,12 +180,10 @@ Rectangle {
                 // An inactive Loader keeps the height it had.
                 visible: active
                 source: active ? Quickshell.shellPath(`mod/${root.moduleId}/${root.module.settings}`) : ""
-                onStatusChanged: {
-                    if (status === Loader.Ready)
-                        root.store.noteSettings(root.moduleId);
-                    else if (status === Loader.Error)
-                        console.warn(`[iimp] settings fragment failed: ${root.moduleId}`);
-                }
+                // Not onStatusChanged: from one module to the next it stays Ready.
+                onLoaded: root.store.noteSettings(root.moduleId)
+                onStatusChanged: if (status === Loader.Error)
+                    console.warn(`[iimp] settings fragment failed: ${root.moduleId}`)
             }
 
             StyledText {
