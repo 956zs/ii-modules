@@ -1,3 +1,19 @@
+## 2026-12-22 Installed page and Animation Tuner
+
+The owner sent a screenshot of the Installed page with Animation Tuner open: not intuitive. Branch
+`feat/installed-page-clarity`: `iimod` 1.6.1 (host generation 8) and `animation_tuner` 1.1.0. Not merged,
+released or installed on the live shell yet; that waits for the owner.
+
+- ✅ Looked at all 16 installed modules' panels in the isolated window first. Only Animation Tuner was hard
+  to understand; the page itself showed the bar for modules that are not on it and two switches per module.
+- ✅ Page: list in two groups (Bar, Other), the bar strip inside the panel of a module on the bar, one
+  switch, no names on the strip except for the selected module.
+- ✅ Animation Tuner: a small desktop that plays every motion, Speed and Feel, details folded away, every
+  choice saved at once, undo. The preview-only delay and spring lab have no controls any more.
+- ✅ Checked end to end with a second `qs` that runs the module: stock, slow, off, fast, bouncy, 40 quick
+  key presses, a file changed elsewhere, a damaged file.
+- Follow-up when the owner agrees: merge, release both, upgrade the live shell.
+
 ## 2026-12-22 store in Settings > Modules
 
 Merged as #49, released as `iimod/v1.6.0`, installed on the live shell. Host generation 7: 5 and 6 went

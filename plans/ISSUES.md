@@ -56,12 +56,9 @@
 
 ## ConfigLoader drift convergence (2026-08-24)
 
-- 🟢 P3: `lib/ConfigLoader.template.qml` + `tools/lib-sync/check-configloader.mjs`
-  now define and enforce skeleton invariants; the `animation_tuner`
-  deviation is allowlisted with reasons in `tools/lib-sync/allowlist.json`.
-  Converge it at its next release: add `blockWrites`/`atomicWrites` and a
-  materializing (or writable-echo) guard, then remove the allowlist entry.
-  `memory_center` converged in 1.2.1 (2026-10-16) and left the allowlist.
+- ✅ P3 resolved (2026-12-22): `animation_tuner` 1.1.0 has the skeleton invariants of
+  `lib/ConfigLoader.template.qml`; `tools/lib-sync/allowlist.json` is empty now.
+  `memory_center` converged in 1.2.1 (2026-10-16).
 - ✅ P2 resolved (2026-10-16): `memory_center/ConfigLoader.qml` now carries
   the golden-master skeleton (`materializing` guard, `blockWrites`,
   `atomicWrites`, FileNotFound-only materialization). Live 1.2.1: an
