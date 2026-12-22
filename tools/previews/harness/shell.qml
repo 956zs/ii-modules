@@ -141,7 +141,7 @@ ShellRoot {
             return String(n);
         }
         function tune(): string {
-            root.pageObj.applyPreset([0.34, 1.56, 0.64, 1, 1, 1]);
+            walk(root.pageObj, i => i.modelData?.value === "bouncy", [])[0].clicked();
             return "ok";
         }
         function theme(): string {

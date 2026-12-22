@@ -16,6 +16,12 @@ cp -a ~/.config/quickshell/ii "$run/ii"
 node "$here/strip-fences.mjs" "$run/ii" host clock_popup_slim inline_reply
 rm -rf "$run/ii/mod/my_widget"
 iimod init my_widget --dir "$run/ii/mod" > /dev/null
+for id in ${PREVIEWS_SOURCE:-}; do
+  target=$run/ii/mod/$id
+  rm -rf "$target"
+  cp -a "$repo/modules/$id" "$target"
+  { echo "module qs.mod.$id"; for file in "$target"/[A-Z]*.qml; do file=$(basename "$file"); echo "${file%.qml} 1.0 $file"; done; } > "$target/qmldir"
+done
 
 # A time zone in which the clock reads 14:26 right now.
 off=$((866 - ($(date +%s) / 60) % 1440))
@@ -37,6 +43,12 @@ jq -n --arg locale "$locale" '{
   }
 }' > "$config/config.json"
 cp ~/.config/illogical-impulse/translations/{zh_TW,en_US}.json "$config/translations/" 2> /dev/null || true
+for id in ${PREVIEWS_SOURCE:-}; do
+  words=$repo/modules/$id/translations/$locale.json merged=$config/translations/$locale.json
+  [ -f "$words" ] || continue
+  [ -f "$merged" ] || echo '{}' > "$merged"
+  jq -s '.[0] + .[1]' "$merged" "$words" > "$run/merged.json" && mv "$run/merged.json" "$merged"
+done
 ln -s ~/.local/share/fonts "$run/home/.local/share/fonts"
 [ ! -d ~/.config/fontconfig ] || ln -s ~/.config/fontconfig "$run/home/.config/fontconfig"
 

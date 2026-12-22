@@ -23,10 +23,6 @@ const NAMES = {
   'panel-discord': 'discord_notifs-panel',
   'page-animation_tuner': 'animation_tuner-page',
 }
-/** The settings page is long: keep its presets and curve, [top, height] in the grab. */
-const PAGE_CROP = { zh_TW: [1354, 1016], en_US: [1388, 1116] }
-const PAGE_WIDTH = 1232
-const PAGE_PADDING = 28
 
 async function identify(file, format) {
   return (await run('magick', [file, '-format', format, 'info:'])).stdout
@@ -42,13 +38,7 @@ async function pack(locale, palette, frame) {
       ...['-draw', `roundrectangle 0,0 ${width - 1},${height - 1} 34,34`, ')'],
       ...['-alpha', 'off', '-compose', 'CopyOpacity', '-composite'],
     )
-  if (frame === 'page-animation_tuner') {
-    const [top, height] = PAGE_CROP[locale]
-    const ground = await identify(source, `%[pixel:p{40,${top}}]`)
-    args.push('-crop', `${PAGE_WIDTH}x${height}+24+${top}`, '+repage')
-    args.push('-background', ground, '-gravity', 'north', '-splice', `0x${PAGE_PADDING}`, '-gravity', 'none')
-    corners(PAGE_WIDTH, height + PAGE_PADDING)
-  } else if (frame === 'panel-memory') {
+  if (frame === 'page-animation_tuner' || frame === 'panel-memory') {
     corners(...(await identify(source, '%w %h')).split(' ').map(Number))
   } else if (frame === 'pill-my_widget') {
     // The template fills the bar's height; the other pills leave out the bar's own margin.
