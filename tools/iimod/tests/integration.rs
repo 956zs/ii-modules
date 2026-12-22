@@ -2,211 +2,21 @@
 //! tree with isolated env roots. IIMOD_NO_QS=1 guarantees no IPC ever reaches
 //! a real session.
 
+mod common;
+
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::path::Path;
+
+use common::{hash_tree, sha256_bytes, write_stock_tree, World};
 
 /// Mirrors `hoststate::HOST_GENERATION` of the binary under test. Fixtures
 /// derive "newer" and "stale" generations from it, and
 /// `newer_candidate_upgrades_older_descriptor` fails if the two drift apart.
-const CURRENT_HOST_GENERATION: u64 = 4;
+const CURRENT_HOST_GENERATION: u64 = 5;
 
-fn bin() -> PathBuf {
-    let mut p = PathBuf::from(env!("CARGO_BIN_EXE_iimod"));
-    assert!(p.exists(), "binary missing: {}", p.display());
-    p = p.canonicalize().unwrap();
-    p
-}
-
-struct World {
-    root: PathBuf,
-}
-
-/// Write the miniature stock tree (real anchor lines) at `ii`.
-fn write_stock_tree(ii: &Path) {
-    std::fs::create_dir_all(ii.join("modules/common")).unwrap();
-    std::fs::create_dir_all(ii.join("modules/ii/bar")).unwrap();
-    std::fs::create_dir_all(ii.join("services")).unwrap();
-    std::fs::write(
-        ii.join("shell.qml"),
-        "import \"panelFamilies\"\n\nShellRoot {\n    ReloadPopup {}\n}\n",
-    )
-    .unwrap();
-    std::fs::write(
-        ii.join("modules/common/Config.qml"),
-        "Singleton {\n    JsonAdapter {\n            property string panelFamily: \"ii\"\n    }\n}\n",
-    )
-    .unwrap();
-    std::fs::write(
-        ii.join("modules/ii/bar/BarContent.qml"),
-        "import qs.modules.common.functions\n\nItem {\n    RowLayout {\n            // Weather\n            Loader {}\n    }\n}\n",
-    )
-    .unwrap();
-    std::fs::write(
-        ii.join("settings.qml"),
-        "Item {\n    property var pages: [\n        { name: \"Quick\" }\n    ]\n}\n",
-    )
-    .unwrap();
-    std::fs::write(ii.join("modules/ii/bar/BarGroup.qml"), "Item {}\n").unwrap();
-    std::fs::write(
-        ii.join("modules/common/Extra.qml"),
-        "Item { // ExtraAnchor\n}\n",
-    )
-    .unwrap();
-    std::fs::create_dir_all(ii.join("modules/ii/verticalBar")).unwrap();
-    std::fs::write(
-        ii.join("modules/ii/verticalBar/VerticalBarContent.qml"),
-        "Item {\n    ColumnLayout {\n            spacing: 10\n    }\n    ColumnLayout {\n            Bar.SysTray {\n            }\n    }\n}\n",
-    )
-    .unwrap();
-    std::fs::write(
-        ii.join("services/Network.qml"),
-        "Singleton { property string materialSymbol: \"lan\" }\n",
-    )
-    .unwrap();
-}
-
-impl World {
-    fn new(name: &str) -> World {
-        let root = std::env::temp_dir().join(format!("iimp-it-{}-{}", std::process::id(), name));
-        let _ = std::fs::remove_dir_all(&root);
-        write_stock_tree(&root.join("ii"));
-        World { root }
-    }
-
-    fn ii(&self) -> PathBuf {
-        self.root.join("ii")
-    }
-
-    fn run(&self, args: &[&str]) -> Output {
-        std::process::Command::new(bin())
-            .args(args)
-            .env("IIMOD_II_ROOT", self.ii())
-            .env("IIMOD_STATE_ROOT", self.root.join("state"))
-            .env("IIMOD_SHELLCONFIG_ROOT", self.root.join("shellconfig"))
-            .env("IIMOD_NO_QS", "1")
-            .output()
-            .expect("spawn iimod")
-    }
-
-    fn expect(&self, args: &[&str], code: i32) -> Output {
-        let out = self.run(args);
-        assert_eq!(
-            out.status.code(),
-            Some(code),
-            "args={args:?}\nstdout: {}\nstderr: {}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        out
-    }
-
-    fn hash_ii(&self) -> BTreeMap<String, String> {
-        hash_tree(&self.ii())
-    }
-
-    fn make_module(&self, id: &str, manifest_extra: serde_json::Value) -> PathBuf {
-        let payload = self.root.join("src").join(id);
-        std::fs::create_dir_all(payload.join("translations")).unwrap();
-        let mut manifest = serde_json::json!({
-            "protocolVersion": 1,
-            "id": id,
-            "name": {"en_US": id, "zh_TW": format!("{id} 中文")},
-            "description": {"en_US": "test module"},
-            "version": "1.0.0",
-            "authors": ["it"],
-            "license": "MIT",
-            "slots": ["bar"],
-            "compat": {"probes": [
-                {"type": "file-exists", "path": "modules/ii/bar/BarGroup.qml", "reason": "bar container"}
-            ]},
-            "capabilities": []
-        });
-        merge_json(&mut manifest, manifest_extra);
-        std::fs::write(
-            payload.join("module.json"),
-            serde_json::to_string_pretty(&manifest).unwrap(),
-        )
-        .unwrap();
-        std::fs::write(payload.join("bar.qml"), "Item { }\n").unwrap();
-        self.write_module_dict(
-            &payload,
-            "zh_TW",
-            serde_json::json!({format!("{id} greeting"): "你好"}),
-        );
-        payload
-    }
-
-    fn write_module_dict(&self, payload: &Path, locale: &str, dict: serde_json::Value) {
-        let path = payload.join("translations").join(format!("{locale}.json"));
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, serde_json::to_string_pretty(&dict).unwrap() + "\n").unwrap();
-    }
-
-    fn translations(&self, locale: &str) -> serde_json::Value {
-        serde_json::from_slice(
-            &std::fs::read(
-                self.root
-                    .join("shellconfig/translations")
-                    .join(format!("{locale}.json")),
-            )
-            .unwrap(),
-        )
-        .unwrap()
-    }
-
-    fn registry(&self) -> serde_json::Value {
-        serde_json::from_slice(&std::fs::read(self.root.join("state/registry.json")).unwrap())
-            .unwrap()
-    }
-
-    fn write_registry(&self, registry: &serde_json::Value) {
-        std::fs::write(
-            self.root.join("state/registry.json"),
-            serde_json::to_string_pretty(registry).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-}
-
-fn merge_json(base: &mut serde_json::Value, extra: serde_json::Value) {
-    if let (Some(b), serde_json::Value::Object(e)) = (base.as_object_mut(), extra) {
-        for (k, v) in e {
-            b.insert(k, v);
-        }
-    }
-}
-
-fn hash_tree(root: &Path) -> BTreeMap<String, String> {
-    use sha2::{Digest, Sha256};
-    let mut map = BTreeMap::new();
-    fn walk(dir: &Path, root: &Path, map: &mut BTreeMap<String, String>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(&path, root, map);
-            } else {
-                let rel = path
-                    .strip_prefix(root)
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned();
-                let mut hasher = Sha256::new();
-                hasher.update(std::fs::read(&path).unwrap());
-                map.insert(rel, format!("{:x}", hasher.finalize()));
-            }
-        }
-    }
-    walk(root, root, &mut map);
-    map
-}
-
-fn sha256_bytes(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn rewrite_current_bundle(w: &World, generation: u64, protocol: u64) {
+/// Republish the current host bundle under another generation or protocol,
+/// optionally with another settings page. Returns that page's bytes.
+fn republish_bundle(w: &World, generation: u64, protocol: u64, page_suffix: &str) -> Vec<u8> {
     let state_host = w.root.join("state/host");
     let current: serde_json::Value =
         serde_json::from_slice(&std::fs::read(state_host.join("current.json")).unwrap()).unwrap();
@@ -215,48 +25,58 @@ fn rewrite_current_bundle(w: &World, generation: u64, protocol: u64) {
         current["generation"].as_u64().unwrap(),
         current["contentId"].as_str().unwrap()
     ));
-    let module_host = std::fs::read(old_dir.join("assets/ModuleHost.qml")).unwrap();
-    let modules_config = std::fs::read(old_dir.join("assets/ModulesConfig.qml")).unwrap();
-    let bar_slot = std::fs::read(old_dir.join("assets/BarSlot.qml")).ok();
+    let mut files = BTreeMap::new();
+    for rel in hash_tree(&old_dir.join("assets")).into_keys() {
+        files.insert(
+            rel.clone(),
+            std::fs::read(old_dir.join("assets").join(rel)).unwrap(),
+        );
+    }
+    let page = files.get_mut("ModulesConfig.qml").unwrap();
+    page.extend_from_slice(page_suffix.as_bytes());
+    let page = page.clone();
     let patches: serde_json::Value =
         serde_json::from_slice(&std::fs::read(old_dir.join("patches.json")).unwrap()).unwrap();
+
+    let text = |name: &str| String::from_utf8_lossy(&files[name]).into_owned();
     let mut canonical_value = serde_json::json!({
         "generation": generation,
         "protocolVersion": protocol,
-        "moduleHostQml": String::from_utf8_lossy(&module_host),
-        "modulesConfigQml": String::from_utf8_lossy(&modules_config),
+        "moduleHostQml": text("ModuleHost.qml"),
+        "modulesConfigQml": text("ModulesConfig.qml"),
         "patches": patches,
+        "barSlotQml": text("BarSlot.qml"),
     });
-    if let Some(slot) = &bar_slot {
-        canonical_value["barSlotQml"] = serde_json::json!(String::from_utf8_lossy(slot));
+    let extra: Vec<&String> = files.keys().filter(|rel| rel.contains('/')).collect();
+    assert!(!extra.is_empty(), "the page has files of its own");
+    for rel in &extra {
+        canonical_value["assets"][rel.as_str()] = serde_json::json!(text(rel));
     }
-    let canonical = serde_json::to_vec(&canonical_value).unwrap();
-    let content_id = sha256_bytes(&canonical);
+    let content_id = sha256_bytes(&serde_json::to_vec(&canonical_value).unwrap());
     let dir = state_host
         .join("generations")
         .join(format!("{generation}-{content_id}"));
-    std::fs::create_dir_all(dir.join("assets")).unwrap();
-    std::fs::write(dir.join("assets/ModuleHost.qml"), &module_host).unwrap();
-    std::fs::write(dir.join("assets/ModulesConfig.qml"), &modules_config).unwrap();
-    if let Some(slot) = &bar_slot {
-        std::fs::write(dir.join("assets/BarSlot.qml"), slot).unwrap();
+    for (rel, bytes) in &files {
+        let path = dir.join("assets").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
     }
-    let patch_bytes = serde_json::to_vec_pretty(&patches).unwrap();
     std::fs::write(
         dir.join("patches.json"),
-        [patch_bytes, b"\n".to_vec()].concat(),
+        serde_json::to_string_pretty(&patches).unwrap() + "\n",
     )
     .unwrap();
     let mut manifest = serde_json::json!({
         "generation": generation,
         "protocolVersion": protocol,
         "contentId": content_id,
-        "moduleHostSha256": sha256_bytes(&module_host),
-        "modulesConfigSha256": sha256_bytes(&modules_config),
+        "moduleHostSha256": sha256_bytes(&files["ModuleHost.qml"]),
+        "modulesConfigSha256": sha256_bytes(&files["ModulesConfig.qml"]),
+        "barSlotSha256": sha256_bytes(&files["BarSlot.qml"]),
         "patchesSha256": sha256_bytes(&serde_json::to_vec(&patches).unwrap()),
     });
-    if let Some(slot) = &bar_slot {
-        manifest["barSlotSha256"] = serde_json::json!(sha256_bytes(slot));
+    for rel in &extra {
+        manifest["assets"][rel.as_str()] = serde_json::json!(sha256_bytes(&files[*rel]));
     }
     std::fs::write(
         dir.join("manifest.json"),
@@ -274,82 +94,24 @@ fn rewrite_current_bundle(w: &World, generation: u64, protocol: u64) {
             + "\n",
     )
     .unwrap();
+    page
+}
+
+fn rewrite_current_bundle(w: &World, generation: u64, protocol: u64) {
+    republish_bundle(w, generation, protocol, "");
 }
 
 fn install_newer_host_bundle(w: &World) -> Vec<u8> {
-    let state_host = w.root.join("state/host");
-    let current_path = state_host.join("current.json");
     let current: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&current_path).unwrap()).unwrap();
-    let old_dir = state_host.join("generations").join(format!(
-        "{}-{}",
-        current["generation"].as_u64().unwrap(),
-        current["contentId"].as_str().unwrap()
-    ));
-    let module_host = std::fs::read(old_dir.join("assets/ModuleHost.qml")).unwrap();
-    let mut modules_config = std::fs::read(old_dir.join("assets/ModulesConfig.qml")).unwrap();
+        serde_json::from_slice(&std::fs::read(w.root.join("state/host/current.json")).unwrap())
+            .unwrap();
     let generation = CURRENT_HOST_GENERATION + 1;
-    modules_config
-        .extend_from_slice(format!("\n// persisted generation {generation}\n").as_bytes());
-    let bar_slot = std::fs::read(old_dir.join("assets/BarSlot.qml")).ok();
-    let patches: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(old_dir.join("patches.json")).unwrap()).unwrap();
-    let protocol = current["protocolVersion"].as_u64().unwrap();
-    let mut canonical_value = serde_json::json!({
-        "generation": generation,
-        "protocolVersion": protocol,
-        "moduleHostQml": String::from_utf8_lossy(&module_host),
-        "modulesConfigQml": String::from_utf8_lossy(&modules_config),
-        "patches": patches,
-    });
-    if let Some(slot) = &bar_slot {
-        canonical_value["barSlotQml"] = serde_json::json!(String::from_utf8_lossy(slot));
-    }
-    let canonical = serde_json::to_vec(&canonical_value).unwrap();
-    let content_id = sha256_bytes(&canonical);
-    let dir = state_host
-        .join("generations")
-        .join(format!("{generation}-{content_id}"));
-    std::fs::create_dir_all(dir.join("assets")).unwrap();
-    std::fs::write(dir.join("assets/ModuleHost.qml"), &module_host).unwrap();
-    std::fs::write(dir.join("assets/ModulesConfig.qml"), &modules_config).unwrap();
-    if let Some(slot) = &bar_slot {
-        std::fs::write(dir.join("assets/BarSlot.qml"), slot).unwrap();
-    }
-    let patch_bytes = serde_json::to_vec_pretty(&patches).unwrap();
-    std::fs::write(
-        dir.join("patches.json"),
-        [patch_bytes, b"\n".to_vec()].concat(),
+    republish_bundle(
+        w,
+        generation,
+        current["protocolVersion"].as_u64().unwrap(),
+        &format!("\n// persisted generation {generation}\n"),
     )
-    .unwrap();
-    let patch_canonical = serde_json::to_vec(&patches).unwrap();
-    let mut manifest = serde_json::json!({
-        "generation": generation,
-        "protocolVersion": protocol,
-        "contentId": content_id,
-        "moduleHostSha256": sha256_bytes(&module_host),
-        "modulesConfigSha256": sha256_bytes(&modules_config),
-        "patchesSha256": sha256_bytes(&patch_canonical),
-    });
-    if let Some(slot) = &bar_slot {
-        manifest["barSlotSha256"] = serde_json::json!(sha256_bytes(slot));
-    }
-    std::fs::write(
-        dir.join("manifest.json"),
-        serde_json::to_string_pretty(&manifest).unwrap() + "\n",
-    )
-    .unwrap();
-    let descriptor = serde_json::json!({
-        "generation": generation,
-        "protocolVersion": protocol,
-        "contentId": content_id,
-    });
-    std::fs::write(
-        current_path,
-        serde_json::to_string_pretty(&descriptor).unwrap() + "\n",
-    )
-    .unwrap();
-    modules_config
 }
 
 /// Simulate the released mutator ordering: acquire `$STATE/lock`, then load and
