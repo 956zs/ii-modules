@@ -9,6 +9,8 @@
   Switch it to `iimod install <id>` some time after 1.6.0 is out.
 - 🟢 P3 If writing a module fails during an update after its new dependency went in, the dependency
   stays installed. The result lists it in `added`.
+- 🟢 P3 An update that drops a conflict and one that needs it dropped can take two runs: the packages
+  are tried in one fixed order, against the version that is still installed.
 
 ## iimod left Tier B blocks behind on uninstall and upgrade (2026-12-22)
 
