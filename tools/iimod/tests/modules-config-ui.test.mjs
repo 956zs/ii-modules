@@ -88,6 +88,9 @@ test('consent is asked for system files nobody agreed to yet', () => {
   assert.deepEqual(logic.newPatches(entry, [{ id: 'clock' }]), ['a.qml', 'b.qml'])
   const pair = { id: 'child', patches: [], along: [{ id: 'base', patches: ['c.qml'] }, { id: 'none' }] }
   assert.deepEqual(logic.newPatches(pair, []), ['c.qml'])
+  // Nor for one that comes along; only its own earlier version does.
+  assert.deepEqual(logic.newPatches(pair, [{ id: 'other', patches: ['c.qml'] }]), ['c.qml'])
+  assert.deepEqual(logic.newPatches(pair, [{ id: 'base', patches: ['c.qml'] }]), [])
   assert.deepEqual(logic.newPatches(null, null), [])
 })
 
@@ -218,6 +221,29 @@ test('operations go through iimod as separate arguments and outlive the window',
   assert.match(model, /Quickshell\.watchFiles = false/)
   const starters = qml.filter(([, source]) => /\bProcess \{|execDetached/.test(source)).map(([name]) => name)
   assert.deepEqual(starters, ['store/StoreModel.qml'])
+})
+
+test('the page agrees to the files it showed, never to all of them', () => {
+  const model = sources['store/StoreModel.qml']
+  assert.doesNotMatch(model, /"--allow-patches"/)
+  assert.match(model, /"--allow-patches-to", agreed\.join\(","\)/)
+  // Installs and updates all go through the one function that asks.
+  for (const command of ['install', 'update'])
+    assert.doesNotMatch(model, new RegExp(`start\\([^\\n]*\\["${command}"`))
+})
+
+test('removals name every module and an undo only takes what was added', () => {
+  const model = sources['store/StoreModel.qml']
+  assert.doesNotMatch(model, /--cascade/)
+  assert.match(model, /const added = data\?\.added \?\? \[\]/)
+  assert.match(model, /root\.uninstall\(added, /)
+})
+
+test('nothing runs before the index has named the program', () => {
+  const model = sources['store/StoreModel.qml']
+  const completed = model.slice(model.indexOf('Component.onCompleted'))
+  assert.doesNotMatch(completed, /refresh|verify|spawn/)
+  assert.equal(model.match(/root\.begin\(\)/g).length, 2, 'loaded and not loaded')
 })
 
 test('a module’s settings load on demand and never mix two versions', () => {

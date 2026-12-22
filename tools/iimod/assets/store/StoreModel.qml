@@ -20,6 +20,7 @@ Item {
     property var installed: []
     property bool installedBroken: false
     property string program: ""
+    property bool begun: false
     property var catalog: null
     // The last refresh that did not work, or null.
     property var offline: null
@@ -130,6 +131,7 @@ Item {
             integrity: "The download does not match the list, so nothing was installed",
             incompatible: "This desktop version lacks something the module needs",
             dependency: "A program or module it needs is missing",
+            needed: "Another module needs it",
             anchor: "A system file was edited in a way the module does not expect",
             state: "The modules need to be reapplied first",
             protocol: "This needs a newer iimod",
@@ -165,73 +167,67 @@ Item {
             root.dialog = { kind: "tools", id: id, tools: entry.missing };
             return;
         }
-        const files = Logic.newPatches(entry, root.installed);
-        const go = () => root.install(id);
-        if (files.length > 0)
-            root.dialog = { kind: "patches", id: id, files: files, proceed: go };
-        else
-            go();
-    }
-
-    function install(id) {
-        const entry = root.entry(id);
+        // The entry as it is now: the list may refresh while the question is open.
         const updating = root.module(id) !== null;
-        const along = entry.along.map(other => other.id);
-        const args = ["install", id, "--sha256", entry.sha256, "--allow-patches"];
-        root.start([id].concat(along), args, () => {
+        const ids = [id].concat(entry.along.map(other => other.id));
+        root.change(id, ids, ["install", id, "--sha256", entry.sha256], Logic.newPatches(entry, root.installed), data => {
             if (updating) {
                 root.announce(root.say("%1 updated", root.nameOf(id)));
                 return;
             }
-            root.announce(root.say("%1 installed", root.nameOf(id)), () => root.uninstall(id, along.length > 0 ? along : []));
+            // Only what is new: a module that was there before stays.
+            const added = data?.added ?? [];
+            root.announce(root.say("%1 installed", root.nameOf(id)),
+                added.length > 0 ? () => root.uninstall(added, root.nameOf(id)) : null);
             root.installedModule(id);
         });
     }
 
-    // A module from another index: only that index knows what the update has.
+    // A module from another index: only that index knows what the update has,
+    // so iimod asks if it changes more than the installed version.
     function updateElsewhere(id) {
-        const go = () => root.start([id], ["update", id, "--allow-patches"],
-            () => root.announce(root.say("%1 updated", root.nameOf(id))));
-        const files = root.module(id)?.patches ?? [];
-        if (files.length > 0)
-            root.dialog = { kind: "patches", id: id, files: files, proceed: go };
-        else
-            go();
+        root.change(id, [id], ["update", id], [], () => root.announce(root.say("%1 updated", root.nameOf(id))));
     }
 
     function requestUpdateAll() {
         const ids = root.updates.map(update => update.id).filter(id => !root.isBusy(id));
-        const files = Array.from(new Set(Logic.joined(ids.map(id => root.entry(id)
-            ? Logic.newPatches(root.entry(id), root.installed) : root.module(id)?.patches ?? [])))).sort();
-        const go = () => root.start(ids, ["update", "--allow-patches"], data =>
-            root.announce(root.say("%1 modules updated", data?.updated?.length ?? ids.length)));
-        if (ids.length === 0)
-            return;
+        const files = Logic.joined(ids.map(id => root.entry(id) ? Logic.newPatches(root.entry(id), root.installed) : []));
+        if (ids.length > 0)
+            root.change("", ids, ["update"].concat(ids), Array.from(new Set(files)).sort(), data =>
+                root.announce(root.say("%1 modules updated", data?.updated?.length ?? ids.length)));
+    }
+
+    // Something that may change system files. `files` are the ones to agree to
+    // first. iimod refuses to change any other and names it, and that is then
+    // the next question.
+    function change(id, ids, args, files, done) {
+        const run = agreed => root.start(ids, args.concat(["--allow-patches-to", agreed.join(",")]), done,
+            found => root.ask(id, found, () => run(agreed.concat(found))));
         if (files.length > 0)
-            root.dialog = { kind: "patches", id: "", files: files, proceed: go };
+            root.ask(id, files, () => run(files));
         else
-            go();
+            run(files);
+    }
+
+    function ask(id, files, proceed) {
+        root.dialog = { kind: "patches", id: id, files: files, proceed: proceed };
     }
 
     function requestRemove(id) {
         const others = Logic.dependents(root.installed, id);
         if (root.isBusy(id))
             return;
+        const go = () => root.uninstall([id].concat(others), root.nameOf(id));
         if (others.length > 0)
-            root.dialog = { kind: "remove", id: id, others: others, proceed: () => root.uninstall(id, []) };
+            root.dialog = { kind: "remove", id: id, others: others, proceed: go };
         else
-            root.uninstall(id, []);
+            go();
     }
 
-    // `after`: modules that only came along with this one.
-    function uninstall(id, after) {
-        const name = root.nameOf(id);
-        root.start([id], ["uninstall", id, "--cascade"], data => {
-            if (after.length > 0) {
-                root.uninstall(after[after.length - 1], after.slice(0, -1));
-                return;
-            }
-            const removed = data?.removed ?? [id];
+    // These and no others: iimod refuses if another module needs one of them.
+    function uninstall(ids, name) {
+        root.start(ids, ["uninstall"].concat(ids), data => {
+            const removed = data?.removed ?? ids;
             root.announce(root.say("%1 removed", name), data?.restorable === false ? null
                 : () => root.start(removed, ["restore"].concat(removed),
                     () => root.announce(root.say("%1 is back", name))));
@@ -275,7 +271,11 @@ Item {
 
     function reapply() {
         if (!root.isBusy(""))
-            root.start([""], ["reapply"], () => root.announce(root.tr("All modules are back in place")));
+            root.start([""], ["reapply"], data => {
+                const names = (data?.issues ?? []).map(issue => root.nameOf(issue.id));
+                root.announce(names.length === 0 ? root.tr("All modules are back in place")
+                    : root.say("Reapplied. Not working with this desktop version: %1", names.join(root.language.startsWith("zh") ? "、" : ", ")));
+            });
     }
 
     function setGuard(on) {
@@ -339,7 +339,8 @@ Item {
         };
     }
 
-    function start(ids, args, done) {
+    // `consent` gets the system files nobody agreed to yet.
+    function start(ids, args, done, consent) {
         for (const id of ids) {
             root.assign("jobs", id, "start");
             root.assign("errors", id, undefined);
@@ -353,7 +354,11 @@ Item {
             if (root.wantsReapply || result.kind === "state")
                 root.verify();
             const failed = result.data?.failed ?? [];
-            if (failed.length > 0) {
+            const found = result.kind === "needs-allow-patches" ? result.data?.patches ?? [] : [];
+            // Not while another question is open: a click could hit this one.
+            if (found.length > 0 && consent && root.dialog === null) {
+                consent(found);
+            } else if (failed.length > 0) {
                 for (const one of failed)
                     root.assign("errors", one.id, one);
                 root.fail(failed.length === 1 ? [failed[0].id] : [], failed.length === 1 ? failed[0] : result);
@@ -366,6 +371,16 @@ Item {
     }
 
     // ---- reading -----------------------------------------------------------
+
+    // Once the index has said which iimod to run.
+    function begin() {
+        if (root.begun)
+            return;
+        root.begun = true;
+        root.refresh();
+        root.verify();
+        root.spawn(["guard", "status"], null, result => root.guardOn = result.data?.on ?? false);
+    }
 
     function refresh(extra, done) {
         const asked = (extra ?? []).includes("--refresh");
@@ -451,8 +466,12 @@ Item {
             } catch (error) {
                 root.installedBroken = true;
             }
+            root.begin();
         }
-        onLoadFailed: root.installedBroken = true
+        onLoadFailed: {
+            root.installedBroken = true;
+            root.begin();
+        }
     }
 
     onLanguageChanged: if (root.catalog !== null) root.refresh()
@@ -461,8 +480,5 @@ Item {
         // iimod writes files this window has loaded. Reloading for that would
         // close the page in the middle of an install; nothing here needs it.
         Quickshell.watchFiles = false;
-        root.refresh();
-        root.verify();
-        root.spawn(["guard", "status"], null, result => root.guardOn = result.data?.on ?? false);
     }
 }

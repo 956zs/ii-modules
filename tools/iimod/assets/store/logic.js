@@ -62,14 +62,16 @@ function joined(lists) {
 }
 
 // Stock files an install would change that its owner has not agreed to yet.
+// Each module is asked about on its own, also one that comes along: that
+// another one changes the same file is no answer. An index written by an older
+// iimod has no file list, which asks again.
 function newPatches(entry, installed) {
-    const agreed = new Set(joined((Array.isArray(installed) ? installed : []).map(module => module.patches ?? [])));
-    const known = (Array.isArray(installed) ? installed : []).find(module => module.id === entry?.id);
-    // An index written by an older iimod has no file list: ask again.
-    const mine = new Set(known?.patches ?? []);
-    const own = (entry?.patches ?? []).filter(file => !mine.has(file));
-    const along = joined((entry?.along ?? []).map(other => other.patches ?? [])).filter(file => !agreed.has(file));
-    return Array.from(new Set(own.concat(along))).sort();
+    const modules = Array.isArray(installed) ? installed : [];
+    const open = offered => {
+        const agreed = modules.find(module => module.id === offered.id)?.patches ?? [];
+        return (offered.patches ?? []).filter(file => !agreed.includes(file));
+    };
+    return Array.from(new Set(joined((entry ? [entry] : []).concat(entry?.along ?? []).map(open)))).sort();
 }
 
 // Installed modules that stop working without `id`, directly or through others.

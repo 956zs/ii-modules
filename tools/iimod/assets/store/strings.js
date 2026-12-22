@@ -62,6 +62,7 @@ const zh_TW = {
     "%1 modules updated": "已更新 %1 個模塊",
     "%1 is back": "已恢復%1",
     "All modules are back in place": "模塊都恢復了",
+    "Reapplied. Not working with this desktop version: %1": "已重新套用。目前的桌面版本用不了：%1",
 
     "Position on the bar": "在 bar 的位置",
     "Page of the bar": "Bar 頁面",
@@ -98,6 +99,7 @@ const zh_TW = {
     "The download does not match the list, so nothing was installed": "下載的檔案和清單不符，所以沒有安裝",
     "This desktop version lacks something the module needs": "目前的桌面版本少了模塊需要的東西",
     "A program or module it needs is missing": "缺少需要的程式或模塊",
+    "Another module needs it": "還有模塊需要它",
     "A system file was edited in a way the module does not expect": "系統檔被改過，模塊找不到要修改的地方",
     "The modules need to be reapplied first": "需要先重新套用模塊",
     "This needs a newer iimod": "需要先更新 iimod",
@@ -165,6 +167,7 @@ const zh_CN = {
     "%1 modules updated": "已更新 %1 个模块",
     "%1 is back": "已恢复%1",
     "All modules are back in place": "模块都恢复了",
+    "Reapplied. Not working with this desktop version: %1": "已重新应用。目前的桌面版本用不了：%1",
 
     "Position on the bar": "在 bar 的位置",
     "Page of the bar": "Bar 页面",
@@ -201,6 +204,7 @@ const zh_CN = {
     "The download does not match the list, so nothing was installed": "下载的文件和列表不符，所以没有安装",
     "This desktop version lacks something the module needs": "目前的桌面版本少了模块需要的东西",
     "A program or module it needs is missing": "缺少需要的程序或模块",
+    "Another module needs it": "还有模块需要它",
     "A system file was edited in a way the module does not expect": "系统文件被改过，模块找不到要修改的地方",
     "The modules need to be reapplied first": "需要先重新应用模块",
     "This needs a newer iimod": "需要先更新 iimod",
