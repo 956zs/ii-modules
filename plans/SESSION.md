@@ -1,8 +1,8 @@
 ## 2026-12-22 Installed page and settings pages
 
 The owner sent a screenshot of the Installed page with Animation Tuner open: not intuitive. Branch
-`feat/installed-page-clarity`: `iimod` 1.6.1 (host generation 8) and `animation_tuner` 1.1.0. Not merged,
-released or installed on the live shell yet; that waits for the owner. PR #51.
+`feat/installed-page-clarity`: `iimod` 1.6.1 (host generation 8) and `animation_tuner` 1.1.0. Merged as PR #51,
+released and installed on the live shell.
 
 - ✅ Looked at all 16 installed modules' panels in the isolated window first. Only Animation Tuner was hard
   to understand; the page itself showed the bar for modules that are not on it and two switches per module.
@@ -22,7 +22,11 @@ released or installed on the live shell yet; that waits for the owner. PR #51.
   osu_indicator 1.1.0, adaptive_bar 1.1.0, clock_popup_slim 3.1.0, aula_keys 1.4.0.
 - `androlink_status` and `discord_presence` are on unmerged branches of other sessions and keep their old
   pages; move them to SettingsKit once those branches are merged.
-- Follow-up when the owner agrees: merge, release `iimod` and the nine modules, upgrade the live shell.
+- ✅ The owner approved the look, then merge and release. `iimod/v1.6.1` and the nine module tags are
+  published; the catalog lists all of them. The battery_trend run hung for 15 minutes in `apt-get` on the
+  runner; cancelled and run again, it passed.
+- ✅ Live upgrade, tried on a copy first: 16 modules in the same states, settings, history, bar order and
+  tiles unchanged, `iimod verify` all intact. Backup of the state before: `~/.cache/ii-before-1.6.1`.
 
 ## 2026-12-22 store in Settings > Modules
 
