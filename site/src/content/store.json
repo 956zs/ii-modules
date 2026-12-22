@@ -140,9 +140,9 @@
       "category": "system",
       "icon": "animation",
       "about": {
-        "en_US": "Retime the desktop’s eight animations. Preview, then apply.",
-        "zh_TW": "改桌面八組動畫的時長和曲線，先預覽再套用。",
-        "zh_CN": "改桌面八组动画的时长和曲线，先预览再应用。"
+        "en_US": "Make the desktop’s animations faster, smoother or bouncier.",
+        "zh_TW": "讓桌面動畫變快、更平順，或更有彈性。",
+        "zh_CN": "让桌面动画变快、更平顺，或更有弹性。"
       },
       "where": {
         "en_US": "Settings page",

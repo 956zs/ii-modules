@@ -64,15 +64,15 @@
       "id": "animation_tuner",
       "name": {
         "en_US": "Animation Tuner",
-        "zh_TW": "動畫曲線調校器",
-        "zh_CN": "动画曲线调校器"
+        "zh_TW": "動畫調校器",
+        "zh_CN": "动画调校器"
       },
       "description": {
-        "en_US": "Visually tunes the shell's central animation tokens with validated cubic Bezier curves, duration, velocity, reduced motion, and real QML previews for Bezier, delay, and spring parameters.",
-        "zh_TW": "以視覺化方式調校 shell 中央動畫 token：經驗證的 cubic Bezier 曲線、時長、速度、減少動態效果，以及 Bezier、延遲與彈簧參數的真實 QML 預覽。",
-        "zh_CN": "以可视化方式调校 shell 中央动画 token：经验证的 cubic Bezier 曲线、时长、速度、减少动态效果，以及 Bezier、延迟与弹簧参数的真实 QML 预览。"
+        "en_US": "Makes the desktop's motion faster, slower, smoother or bouncier, all of it at once or one motion at a time, with a live preview.",
+        "zh_TW": "讓桌面動畫變快、變慢、更平順或更有彈性，可以一次全部調，也可以逐項調，並有即時預覽。",
+        "zh_CN": "让桌面动画变快、变慢、更平顺或更有弹性，可以一次全部调，也可以逐项调，并有即时预览。"
       },
-      "sourceVersion": "1.0.1",
+      "sourceVersion": "1.1.0",
       "authors": [
         "nlcat"
       ],
