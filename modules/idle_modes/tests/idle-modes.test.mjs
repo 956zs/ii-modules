@@ -1037,10 +1037,13 @@ gateTest('gate: a new idle period replaces a gate that still waits', { timeout: 
     writeFileSync(join(box.root, 'sleep.block'), '')
     const first = startGate(box)
     await waitFor('the first hold', () => readHold(box) === String(first.child.pid))
+    // The gate names itself before it handles signals; it does by the first wait.
+    await waitFor('the first wait', () => sleepLog(box) === '60\n')
     const second = startGate(box)
     const out = await within(8000, first.done, 'the replaced gate')
     assert.equal(lines(out).at(-1), 'idle-mode-gate: input, not suspending')
     await waitFor('the second hold', () => readHold(box) === String(second.child.pid))
+    await waitFor('the second wait', () => sleepLog(box) === '60\n60\n')
     assert.equal(runGate(box, ['resume']).stdout, 'idle-mode-gate: resume, stopped the waiting gate\n')
     const out2 = await within(5000, second.done, 'the second gate')
     assert.equal(lines(out2).at(-1), 'idle-mode-gate: input, not suspending')
@@ -1215,6 +1218,7 @@ gateTest('gate: a killed gate leaves no lock behind, so the next idle period can
     // The next idle period's gate takes the lock at once and waits.
     const second = startGate(box)
     await waitFor('the second hold', () => readHold(box) === String(second.child.pid), 3000)
+    await waitFor('the second wait', () => sleepPids().length === 2)
     assert.equal(runGate(box, ['resume']).stdout, 'idle-mode-gate: resume, stopped the waiting gate\n')
     const out = await within(5000, second.done, 'the second gate')
     assert.deepEqual(lines(out), [
