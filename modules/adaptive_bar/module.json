@@ -11,7 +11,7 @@
     "zh_TW": "讓水平 bar 在較窄的螢幕上維持完整。右側空間不足時，先把已釘選的系統匣圖示收進系統匣溢位選單，再對稱縮窄中央兩側區塊，避免內容壓到螢幕置中的工作區。寬螢幕維持 stock 版面。",
     "zh_CN": "让水平 bar 在较窄的屏幕上保持完整。右侧空间不足时，先把固定的托盘图标收进托盘溢出菜单，再对称缩窄中央两侧区块，避免内容压到屏幕居中的工作区。宽屏幕保持 stock 布局。"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "authors": [
     "nlcat"
   ],
@@ -147,8 +147,23 @@
       },
       {
         "type": "file-exists",
-        "path": "modules/common/widgets/ConfigSpinBox.qml",
-        "reason": "numeric settings control"
+        "path": "modules/common/widgets/StyledSwitch.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledSlider.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/StyledTextInput.qml",
+        "reason": "settings page"
+      },
+      {
+        "type": "file-exists",
+        "path": "modules/common/widgets/RippleButton.qml",
+        "reason": "settings page"
       }
     ],
     "testedOn": {
