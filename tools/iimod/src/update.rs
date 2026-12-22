@@ -492,25 +492,29 @@ impl<'a> Along<'a> {
                 }
                 continue;
             }
-            let missing = || {
-                let now = there.map_or("not installed".to_string(), |v| format!("at {v}"));
-                bail(
-                    exit::DEPENDENCY,
-                    format!(
-                        "{who} needs {} {}, which is {now}",
-                        need.id, need.version_req
-                    ),
-                )
-            };
             let catalog_now = catalog.get()?;
             let index_url = catalog_now.index_url.clone();
-            let elsewhere = catalog_now.is_from_elsewhere(self.reg, &need.id);
-            let entry = catalog_now
-                .get(&need.id)
-                .filter(|entry| batch::meets(need, &entry.version))
-                .filter(|entry| !elsewhere && there.is_none_or(|now| entry.version > *now))
-                .cloned()
-                .ok_or_else(missing)?;
+            // Not a word about what else goes in: that is not known yet.
+            let refuse = |why: String| {
+                let (id, wanted) = (&need.id, &need.version_req);
+                Err(bail(
+                    exit::DEPENDENCY,
+                    format!("{who} needs {id} {wanted}, {why}"),
+                ))
+            };
+            let entry = match catalog_now.get(&need.id) {
+                _ if catalog_now.is_from_elsewhere(self.reg, &need.id) => {
+                    return refuse("which has another origin than the catalog".into());
+                }
+                None => return refuse("which is not in the catalog".into()),
+                Some(entry) if !batch::meets(need, &entry.version) => {
+                    return refuse(format!("and the catalog has {}", entry.version));
+                }
+                Some(entry) if there.is_some_and(|now| entry.version <= *now) => {
+                    return refuse(format!("and only the older {} would do", entry.version));
+                }
+                Some(entry) => entry.clone(),
+            };
             self.versions.insert(need.id.clone(), entry.version.clone());
             let further = entry.requires.modules.clone();
             self.extras.push(Extra {

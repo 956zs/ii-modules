@@ -694,6 +694,12 @@ fn the_reason_is_true_of_what_went_in() {
         "{reasons:?}"
     );
 
+    // mod2 itself would fit: it is mod3 that does not go with it.
+    assert!(
+        reasons[0].2.starts_with("mod3 does not go in with it: "),
+        "{reasons:?}"
+    );
+
     // aaa stumbles over the yyy that came along for ccc, which is out too.
     for id in ["yyy", "ccc", "aaa"] {
         publish(&w, id, "1.0.0", json!({}));
@@ -716,6 +722,19 @@ fn the_reason_is_true_of_what_went_in() {
     let kinds: Vec<_> = failed(&answer).into_iter().map(|f| (f.0, f.1)).collect();
     let dependency = ("ccc".to_string(), "dependency".to_string());
     assert_eq!(kinds, [incompatible("yyy"), dependency]);
+
+    // fresh goes in for ccc, but is too old for aaa.
+    publish(&w, "fresh", "1.0.0", json!({}));
+    publish(&w, "ccc", "2.2.0", needing("fresh", "*"));
+    publish(&w, "aaa", "1.2.0", needing("fresh", "^2"));
+    let answer = result(&w.expect(&["--json", "update", "aaa", "ccc"], 5));
+    assert_eq!(answer["data"]["added"], json!(["fresh"]));
+    let reasons = failed(&answer);
+    assert_eq!(reasons.len(), 1);
+    assert_eq!(
+        reasons[0].2,
+        "aaa needs fresh ^2, and the catalog has 1.0.0"
+    );
 }
 
 #[test]

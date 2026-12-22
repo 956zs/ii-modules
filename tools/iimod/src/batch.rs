@@ -296,8 +296,14 @@ fn widen(
                 failed.push((other, error));
                 wider.retain(|i| *i != other);
             }
-            Err((_, error)) => {
-                failed.push((index, error));
+            Err((other, error)) => {
+                let reason = if other == index {
+                    error
+                } else {
+                    let text = format!("{} does not go in with it: {error}", all[other].id());
+                    bail(exit::code_of(&error), text)
+                };
+                failed.push((index, reason));
                 return Err(failed);
             }
         }
