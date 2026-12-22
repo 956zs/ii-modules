@@ -91,6 +91,7 @@ const zh_TW = {
 
     "A dots-hyprland update removed the modules": "dots-hyprland 更新後，模塊需要重新套用",
     "Some module files are damaged": "有模塊的檔案損壞或不見了",
+    "A module that did not work before can be used again": "之前用不了的模塊，現在可以用了",
     "Reapply": "重新套用",
 
     "This module does not work with the current desktop version": "目前的桌面版本用不了這個模塊",
@@ -196,6 +197,7 @@ const zh_CN = {
 
     "A dots-hyprland update removed the modules": "dots-hyprland 更新后，模块需要重新应用",
     "Some module files are damaged": "有模块的文件损坏或不见了",
+    "A module that did not work before can be used again": "之前用不了的模块，现在可以用了",
     "Reapply": "重新应用",
 
     "This module does not work with the current desktop version": "目前的桌面版本用不了这个模块",

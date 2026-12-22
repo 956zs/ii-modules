@@ -60,7 +60,8 @@ FocusScope {
             Layout.fillWidth: true
             visible: storeModel.wantsReapply
             symbol: "build"
-            message: storeModel.tr(storeModel.health?.wiped ? "A dots-hyprland update removed the modules" : "Some module files are damaged")
+            message: storeModel.tr(storeModel.health?.wiped ? "A dots-hyprland update removed the modules"
+                : storeModel.health?.returning ? "A module that did not work before can be used again" : "Some module files are damaged")
             action: storeModel.isBusy("") ? storeModel.stageText("") : storeModel.tr("Reapply")
             busy: storeModel.isBusy("")
             onActed: storeModel.reapply()

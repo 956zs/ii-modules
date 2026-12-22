@@ -186,15 +186,16 @@ Item {
     // A module from another index: only that index knows what the update has,
     // so iimod asks if it changes more than the installed version.
     function updateElsewhere(id) {
-        root.change(id, [id], ["update", id], [], () => root.announce(root.say("%1 updated", root.nameOf(id))));
+        root.change(id, [id], ["update", id], [], data => root.announce(data?.updated?.length === 0
+            ? root.tr("Everything is up to date") : root.say("%1 updated", root.nameOf(id))));
     }
 
     function requestUpdateAll() {
         const ids = root.updates.map(update => update.id).filter(id => !root.isBusy(id));
         const files = Logic.joined(ids.map(id => root.entry(id) ? Logic.newPatches(root.entry(id), root.installed) : []));
         if (ids.length > 0)
-            root.change("", ids, ["update"].concat(ids), Array.from(new Set(files)).sort(), data =>
-                root.announce(root.say("%1 modules updated", data?.updated?.length ?? ids.length)));
+            root.change("", ids, ["update"].concat(ids), Array.from(new Set(files)).sort(), data => root.announce(data?.updated?.length === 0
+                ? root.tr("Everything is up to date") : root.say("%1 modules updated", data?.updated?.length ?? ids.length)));
     }
 
     // Something that may change system files. `files` are the ones to agree to
@@ -339,7 +340,9 @@ Item {
         };
     }
 
-    // `consent` gets the system files nobody agreed to yet.
+    // The first of `ids` is what the user asked for, the others only come
+    // along; an update of several is about all of them. `consent` gets the
+    // system files nobody agreed to yet.
     function start(ids, args, done, consent) {
         for (const id of ids) {
             root.assign("jobs", id, "start");
@@ -363,7 +366,7 @@ Item {
                     root.assign("errors", one.id, one);
                 root.fail(failed.length === 1 ? [failed[0].id] : [], failed.length === 1 ? failed[0] : result);
             } else if (!result.ok) {
-                root.fail(ids, result);
+                root.fail(args[0] === "update" ? ids : ids.slice(0, 1), result);
             } else if (done) {
                 done(result.data ?? null);
             }
