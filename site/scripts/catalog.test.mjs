@@ -120,6 +120,17 @@ test('buildCatalog refuses a package that disagrees with its release, and a pict
   await assert.rejects(build([entry()], { sizes: {} }), /has no size/)
 })
 
+test('buildCatalog leaves out a module it cannot show and says so', async () => {
+  const warnings = []
+  const nameless = entry({ id: 'nameless', manifest: manifest({ id: 'nameless', name: { en_US: 'Only English' } }) })
+  const stranger = entry({ id: 'stranger', manifest: null })
+  const catalog = await build([nameless, stranger, entry()], { warn: (line) => warnings.push(line) })
+  assert.deepEqual(catalog.modules.map(({ id }) => id), ['sample'])
+  assert.equal(warnings.length, 2)
+  assert.match(warnings[0], /^::warning::catalog\.json leaves out nameless 1\.2\.0: .*zh_TW/)
+  assert.match(warnings[1], /leaves out stranger/)
+})
+
 test('the real store content builds a catalog whose pictures all exist', async () => {
   const catalog = await projectCatalog([entry({ id: 'screentime', manifest: manifest({ id: 'screentime' }) })])
   assert.deepEqual(Object.keys(catalog.palettes), ['dune', 'tea', 'ice', 'tulip'])

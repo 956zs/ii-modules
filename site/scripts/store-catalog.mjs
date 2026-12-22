@@ -51,6 +51,19 @@ export function readPackageManifest(bytes, id) {
   throw new Error(`${id}: package has no module.json`)
 }
 
+/**
+ * A released module whose manifest the store cannot show, such as one without a zh_TW name, is left
+ * out and reported: it must not keep every other release off the site.
+ */
+function presentable(entry, warn) {
+  try {
+    return [{ ...entry, facts: moduleFromManifest(entry.manifest, entry.id, `${entry.id} package`) }]
+  } catch (error) {
+    warn(`::warning::catalog.json leaves out ${entry.id} ${entry.version}: ${error.message}`)
+    return []
+  }
+}
+
 const nonEmpty = (record) => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined))
 
 /**
@@ -59,15 +72,16 @@ const nonEmpty = (record) => Object.fromEntries(Object.entries(record).filter(([
  * @param sizes    src/content/previews.json
  * @param accents  palette name -> primary colour
  * @param hashOf   (locale, palette, picture) -> sha256 of the file
+ * @param warn     told about modules that are left out
  */
-export async function buildCatalog({ entries, store, sizes, accents, hashOf }) {
+export async function buildCatalog({ entries, store, sizes, accents, hashOf, warn = console.warn }) {
   const order = Object.keys(store.modules)
   const rank = (id) => (order.includes(id) ? order.indexOf(id) : order.length)
   const pictures = new Set()
-  const modules = [...entries]
+  const modules = entries
+    .flatMap((entry) => presentable(entry, warn))
     .sort((a, b) => rank(a.id) - rank(b.id) || (a.id < b.id ? -1 : 1))
-    .map(({ id, version, url, sha256: digest, size, manifest }) => {
-      const facts = moduleFromManifest(manifest, id, `${id} package`)
+    .map(({ id, version, url, sha256: digest, size, manifest, facts }) => {
       if (facts.sourceVersion !== version) {
         throw new Error(`${id}: package says ${facts.sourceVersion}, its release says ${version}`)
       }
