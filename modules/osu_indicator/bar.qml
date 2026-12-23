@@ -41,8 +41,8 @@ BarGroup {
             showWhenIdle: cfg.options.showWhenIdle
             showWhenMenu: cfg.options.showWhenMenu
             showTimer: cfg.options.showTimer && !root.barVertical
-            // Keep reading while hidden: the pill must come back on its own.
-            active: true
+            active: root.seen
+            popupOpen: popup.active
         }
 
         // Palette: theme accent or osu! pink; secondary states soften toward
@@ -57,6 +57,9 @@ BarGroup {
                                         : osu.state === "cooldown" ? ColorUtils.mix(root.accent, root.dim, 0.5)
                                         : root.dim
         readonly property bool dotShown: osu.state !== "idle"
+        // The host disables the row of a bar page that is not on screen, but
+        // leaves it visible.
+        readonly property bool seen: barGroup.enabled
 
         Row {
             id: content
@@ -85,7 +88,7 @@ BarGroup {
                     visible: osu.state === "playing" && cfg.options.approachAnimation && barGroup.visible
 
                     SequentialAnimation on scale {
-                        running: approach.visible
+                        running: approach.visible && root.seen
                         loops: Animation.Infinite
                         NumberAnimation {
                             from: 2.2
@@ -98,7 +101,7 @@ BarGroup {
                         }
                     }
                     SequentialAnimation on opacity {
-                        running: approach.visible
+                        running: approach.visible && root.seen
                         loops: Animation.Infinite
                         NumberAnimation {
                             from: 0.0
@@ -151,7 +154,10 @@ BarGroup {
                     }
                     // Cooldown: slow breathing while the grace period runs out.
                     SequentialAnimation on opacity {
-                        running: osu.state === "cooldown" && barGroup.visible
+                        running: osu.state === "cooldown" && barGroup.visible && root.seen
+                        // It stops at any brightness; the binding does not run again by itself.
+                        onRunningChanged: if (!running)
+                            dot.opacity = Qt.binding(() => root.dotShown ? 1 : 0)
                         loops: Animation.Infinite
                         NumberAnimation {
                             from: 1.0
@@ -186,6 +192,7 @@ BarGroup {
         }
 
         OsuPopup {
+            id: popup
             hoverTarget: root
             reader: osu
         }
