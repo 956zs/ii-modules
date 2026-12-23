@@ -67,6 +67,11 @@ Item {
         if (!root.available)
             return;
         root.refreshGroup();
+        // Qt's right-click menu takes the focus, which ends typing and lets the
+        // popup go. `menu` must be read before it is cleared: the first read
+        // creates the default menu, even over a null.
+        if (root.inPopup && field.ContextMenu?.menu)
+            field.ContextMenu.menu = null;
         root.composing = true;
         field.forceActiveFocus();
     }
