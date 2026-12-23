@@ -127,8 +127,7 @@ Item {
             function onDimColorChanged() { canvas.requestPaint() }
         }
         onWidthChanged: requestPaint()
-        // The panel window is created hidden; the canvas only becomes
-        // paintable once the surface maps.
+        // The canvas only becomes paintable once its window has a surface.
         onAvailableChanged: if (available) requestPaint()
 
         MouseArea {

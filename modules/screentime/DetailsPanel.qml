@@ -42,14 +42,7 @@ PanelWindow {
     readonly property bool canGoPreviousWeek: root.selectedWeekStartKey > root.earliestWeekStartKey
     readonly property bool canGoNextWeek: root.selectedWeekStartKey < root.latestCompleteWeekStartKey
 
-    visible: false
-    function toggle() {
-        if (!root.visible) {
-            root.selectedDayKey = root.logic.curDayKey
-            root.resetSelectedWeek()
-        }
-        root.visible = !root.visible
-    }
+    visible: true
 
     function moveSelectedDay(delta) {
         const candidate = HistoryLogic.shiftDayKey(root.selectedDayKey, delta)
