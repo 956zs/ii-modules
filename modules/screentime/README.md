@@ -88,7 +88,7 @@ AI 維度回答「agent processes 實際工作多久」，與「視窗聚焦多�
 
 每 10 秒掃描一次 `/proc`。符合 `aiProcessRegex` 的 process 會形成候選 session；
 若符合項目巢狀於另一個符合 process，整棵 process tree 歸入最外層 session root，
-避免重複計數。
+避免重複計數；已結束的子程序所用的 CPU 時間仍算在該 session。
 
 當取樣窗內 process tree CPU 使用率達到 `aiActiveCpuPct` 門檻時，該 session 視為
 工作中。這是可調 heuristic：純網路等待且本機 CPU 沒有活動時，可能被判定為閒置。
@@ -165,7 +165,8 @@ quick-toggle config 移除。
 | `ConfigLoader.qml` | 設定與單一歷史 blob |
 
 兩個 Tier B patches 分別新增 sidebar tile delegate，以及磁貼缺席時的 edit-mode
-unused-row offer。`exec` capability 只用於磁貼的 argv-safe `qs ... ipc` 呼叫。
+unused-row offer。`exec` capability 用於 AI 追蹤開啟時每 10 秒的 `/proc` 掃描（`sh` 與
+`awk`），以及 bar 藥丸與磁貼的 argv-safe `qs ... ipc` 呼叫。
 Manifest probes 覆蓋相容性關鍵的 stock integration surfaces 與 patch anchors。
 
 ## 開發驗證
