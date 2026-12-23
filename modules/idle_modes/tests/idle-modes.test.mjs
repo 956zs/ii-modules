@@ -1029,6 +1029,25 @@ gateTest('gate: resume stops a waiting gate at once', { timeout: 20000 }, async 
   }
 })
 
+gateTest('gate: input right after the gate wrote its PID still ends it with the log line', () => {
+  const box = sandbox()
+  try {
+    setPower(box, onAc)
+    setStatus(box, status())
+    // The gate's first command after it wrote its PID.
+    writeFileSync(join(box.bin, 'chmod'), `#!/bin/sh\nbash '${gate}' resume > '${box.root}/resume.log'\n`, { mode: 0o755 })
+    const out = runGate(box, ['suspend'])
+    assert.equal(readFileSync(join(box.root, 'resume.log'), 'utf8'), 'idle-mode-gate: resume, stopped the waiting gate\n')
+    assert.equal(out.status, 0, 'not ended by the signal itself')
+    assert.deepEqual(lines(out), ['idle-mode-gate: input, not suspending'])
+    assert.equal(existsSync(holdFile(box)), false)
+    assert.equal(sleepLog(box), '')
+    assert.equal(out.suspendLog, '')
+  } finally {
+    cleanup(box)
+  }
+})
+
 gateTest('gate: a new idle period replaces a gate that still waits', { timeout: 20000 }, async () => {
   const box = sandbox()
   try {
@@ -1037,7 +1056,6 @@ gateTest('gate: a new idle period replaces a gate that still waits', { timeout: 
     writeFileSync(join(box.root, 'sleep.block'), '')
     const first = startGate(box)
     await waitFor('the first hold', () => readHold(box) === String(first.child.pid))
-    // The gate names itself before it handles signals; it does by the first wait.
     await waitFor('the first wait', () => sleepLog(box) === '60\n')
     const second = startGate(box)
     const out = await within(8000, first.done, 'the replaced gate')
@@ -1340,6 +1358,21 @@ test('the README lines add the on-resume line to the suspend listener once', asy
   }
 })
 
+// The first event of an edit finds an empty or half-written file.
+test('the ConfigLoader fills in a changed file only once it is quiet', async () => {
+  const loader = await readFile(new URL('ConfigLoader.qml', moduleRoot), 'utf8')
+  assert.match(loader, /^import QtQuick$/m)
+  const block = (name) => loader.match(new RegExp(`^    ${name}: (?:Timer )?\\{\\n([\\s\\S]*?)^    \\}$`, 'm'))?.[1] ?? ''
+  const delay = block('property Timer fillIn')
+  assert.match(delay, /^        interval: 100$/m)
+  assert.match(delay, /^        onTriggered: root\.writeAdapter\(\)$/m)
+  assert.doesNotMatch(delay, /repeat|running/)
+  // Read at once: a click in the shell right after the change must not write old values.
+  assert.match(block('onFileChanged'), /fillIn\.stop\(\);\s+root\.materializing = true;\s+reload\(\);/)
+  assert.match(block('onLoaded'), /if \(root\.owner\)\s+fillIn\.restart\(\);/)
+  assert.doesNotMatch(block('onLoaded'), /writeAdapter/)
+})
+
 test('gate options are declared in the ConfigLoader with the same ranges', async () => {
   const loader = await readFile(new URL('ConfigLoader.qml', moduleRoot), 'utf8')
   const script = await readFile(gate, 'utf8')
@@ -1365,6 +1398,6 @@ test('gate options are declared in the ConfigLoader with the same ranges', async
   assert.match(script, /read_option keepAwakeMaxAgeSecs /)
   assert.ok((statSync(gate).mode & 0o111) !== 0, 'the gate script stays executable')
   const m = await manifest()
-  assert.equal(m.version, '1.2.1')
+  assert.equal(m.version, '1.2.2')
   assert.deepEqual(m.capabilities, [], 'the gate runs outside the shell; the module itself needs no capability')
 })
