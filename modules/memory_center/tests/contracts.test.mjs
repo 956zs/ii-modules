@@ -68,15 +68,15 @@ test('privilege escalation: pkexec first, single sudo -A fallback, dismissal sto
   assert.match(actions, /\["sudo", "-A", "sh", "-c", root\.script\]/)
   // Exit 126 = auth dialog dismissed: back to idle, no sudo nag.
   assert.match(actions, /if \(exitCode === 126\) \{[\s\S]*?root\.phase = "idle"[\s\S]*?return/)
-  // The fallback fires at most once.
-  assert.match(actions, /if \(!root\.triedSudo\) \{[\s\S]*?root\.triedSudo = true[\s\S]*?sudoProc\.running = true/)
+  // The fallback fires at most once, and only when pkexec could not run the script.
+  assert.match(actions, /if \(exitCode === 127 && !root\.triedSudo\) \{[\s\S]*?root\.triedSudo = true[\s\S]*?sudoProc\.running = true/)
 })
 
 test('kill affordance: own processes only, two clicks, SIGTERM, arming decays', async () => {
   const panel = await read('MemPanel.qml')
   assert.match(panel, /\["kill", "-15", String\(pid\)\]/)
-  assert.match(panel, /if \(!block\.modelData\.own\)\s*\n\s*return/)
-  assert.match(panel, /panel\.armedPid = block\.modelData\.pid[\s\S]*?disarmTimer\.restart\(\)/)
+  assert.match(panel, /if \(!block\.proc\.own\)\s*\n\s*return/)
+  assert.match(panel, /panel\.armedPid = block\.proc\.pid[\s\S]*?disarmTimer\.restart\(\)/)
   assert.match(panel, /id: disarmTimer[\s\S]*?onTriggered: panel\.armedPid = -1/)
 })
 
@@ -84,8 +84,35 @@ test('swap compaction is gated on safety and the Other strip only shows with a t
   const panel = await read('MemPanel.qml')
   assert.match(panel, /swapTrimOk: mem\.swapUsedKb > 0 && mem\.memAvailable > mem\.swapUsedKb/)
   assert.match(panel, /visible: procs\.otherKb > 0/)
-  // blockRows re-evaluates per sample via the revision counter.
-  assert.match(panel, /readonly property var blockRows: \{\s*\n\s*procs\.revision/)
+})
+
+test('process blocks are matched by pid, so a sample does not replace the one under the pointer', async () => {
+  const panel = await read('MemPanel.qml')
+  assert.match(panel, /^import Quickshell$/m)
+  assert.match(panel, /model: ScriptModel \{\s*values: rowItem\.rowData\.items\.map\(p => p\.pid\)\s*\}/)
+  // A moved block keeps its old model value, so everything but the pid comes from the row.
+  assert.match(panel, /readonly property var proc: rowItem\.rowData\.items\.find\(p => p\.pid === modelData\)/)
+  assert.doesNotMatch(panel, /modelData\./)
+})
+
+test('composition bars animate only while their popup or panel is on screen', async () => {
+  const composition = await read('CompositionBar.qml')
+  assert.match(composition, /property bool animate: true/)
+  assert.match(composition, /Behavior on width \{\s*enabled: root\.animate\s*NumberAnimation \{ duration: 200; easing\.type: Easing\.OutCubic \}/)
+  const barsOf = text => text.match(/CompositionBar \{[\s\S]*?segments:/g)
+  const popup = barsOf(await read('MemPopup.qml'))
+  assert.equal(popup.length, 1)
+  assert.match(popup[0], /animate: root\.active/)
+  const panel = barsOf(await read('MemPanel.qml'))
+  assert.equal(panel.length, 2)
+  for (const bar of panel) assert.match(bar, /animate: panel\.shown/)
+  assert.match(await read('bar.qml'), /PanelShell \{\s*id: shell[\s\S]*?MemPanel \{[\s\S]*?shown: shell\.visible/)
+})
+
+test('meminfo is read before it is parsed, not one sample late', async () => {
+  const [view] = (await read('MemInfo.qml')).match(/FileView \{[\s\S]*?\}/)
+  assert.match(view, /blockAllReads: true/)
+  assert.match(view, /preload: false/)
 })
 
 test('every file using Translation.tr imports qs.services', async () => {

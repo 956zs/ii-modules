@@ -113,7 +113,7 @@ async function loadProcTop(rootProps = {}) {
   const code = extractBraced(source, /function parse\(text\)/, 'ProcTop.parse')
   const root = {
     topCount: 12, me: '', topProcs: [], otherKb: 0, otherCount: 0,
-    sampledKb: 0, revision: 0,
+    sampledKb: 0,
     ...rootProps,
   }
   const context = { root }
@@ -142,7 +142,6 @@ test('ProcTop.parse drops RSS-0 rows, sorts, folds the tail and tags own rows', 
   assert.equal(root.otherKb, 1000)
   assert.equal(root.otherCount, 1)
   assert.equal(root.sampledKb, 10000)
-  assert.equal(root.revision, 1)
 })
 
 test('ProcTop.parse clamps topCount to at least one block', async () => {
@@ -167,7 +166,6 @@ test('ProcTop.parse handles empty output without residue', async () => {
   assert.equal(root.otherKb, 0)
   assert.equal(root.otherCount, 0)
   assert.equal(root.sampledKb, 0)
-  assert.equal(root.revision, 1)
 })
 
 // --- MemPanel.blockRows: two-row flow-treemap split -------------------------
@@ -185,7 +183,6 @@ async function loadBlockRows() {
 
 function procsOf(rssList) {
   return {
-    revision: 1,
     topProcs: rssList.map((rss, i) => ({ pid: i + 1, name: `p${i}`, user: 'u', rss, own: false })),
   }
 }
@@ -223,4 +220,55 @@ test('blockRows: even mass splits near the middle and both rows stay non-empty',
   assert.equal(rows[1].items.length, 3)
   // Area proportionality: row fracs mirror row totals.
   assert.ok(Math.abs(rows[0].frac - 0.5) < 1e-9)
+})
+
+// --- MemPanel blocks: what each one shows over several samples --------------
+
+// The blocks of the first row. Like ScriptModel, this keeps a block while the model has an
+// equal value, and a block that moved keeps the value it was made with.
+async function loadBlocks() {
+  const blockRows = await loadBlockRows()
+  const panel = await read('MemPanel.qml')
+  const part = pattern => panel.match(pattern)?.[1] ?? assert.fail(`MemPanel: no ${pattern}`)
+  const evaluate = (code, context) => vm.runInNewContext(`(${code})`, context)
+  const values = part(/model: ScriptModel \{\s*values: (.*)/)
+  const proc = part(/readonly property var proc: ([\s\S]*?)\n\s*readonly property/)
+  let blocks = []
+  return topProcs => {
+    const rowItem = { rowData: blockRows({ topProcs })[0] }
+    const old = blocks
+    blocks = [...evaluate(values, { rowItem })]
+      .map(value => old.find(b => b.modelData === value) ?? { modelData: value })
+    return {
+      blocks,
+      items: plain(rowItem.rowData.items),
+      shown: blocks.map(({ modelData }) => plain(evaluate(proc, { rowItem, modelData }))),
+      gone: old.filter(b => !blocks.includes(b))
+        .map(({ modelData }) => plain(evaluate(proc, { rowItem, modelData }))),
+    }
+  }
+}
+
+test('blocks show the newest sample, also when the first process of a row is overtaken in it', async () => {
+  const sample = await loadBlocks()
+  const top = (...rows) => rows.map(([pid, name, rss]) => ({ pid, name, user: 'u', rss, own: true }))
+  const rest = [[3, 'c', 400], [4, 'd', 390], [5, 'e', 380], [6, 'f', 370]]
+  const before = sample(top([1, 'alpha', 1000], [2, 'beta', 900], ...rest))
+  assert.deepEqual(before.items.map(p => p.pid), [1, 2])
+  assert.deepEqual(before.shown, before.items)
+
+  const after = sample(top([2, 'beta', 1500], [1, 'alpha', 1000], ...rest))
+  assert.deepEqual(after.items.map(p => [p.pid, p.rss]), [[2, 1500], [1, 1000]])
+  assert.deepEqual(after.shown, after.items)
+  // The same two blocks, in the other order.
+  assert.ok(after.blocks[0] === before.blocks[1] && after.blocks[1] === before.blocks[0])
+})
+
+test('a block whose process left the row still has something to read until it is removed', async () => {
+  const sample = await loadBlocks()
+  const proc = (pid, rss) => ({ pid, name: `p${pid}`, user: 'u', rss, own: true })
+  sample([proc(1, 30), proc(2, 20)])
+  const { shown, gone } = sample([proc(1, 30)])
+  assert.deepEqual(shown.map(p => p.pid), [1])
+  assert.deepEqual(gone, [{ pid: 2, name: '', user: '', rss: 0, own: false }])
 })
