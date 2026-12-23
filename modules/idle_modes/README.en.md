@@ -105,8 +105,10 @@ gate's `resume` call into the existing command by hand.
 Restart hypridle through Hyprland as shown, so it does not run inside a
 terminal's process group.
 
-The installed script is a copy: after updating the module, run the `install`
-line again so hypridle uses the new gate.
+The installed script is a copy, and updating the module does not replace it.
+1.2.2 changes the gate script: after updating to it, run the `install -Dm755`
+line above again so hypridle uses the new gate. Do the same after every later
+module update.
 
 ## Configuration
 
