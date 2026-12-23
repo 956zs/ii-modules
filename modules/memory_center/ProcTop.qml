@@ -24,8 +24,6 @@ Item {
     property real otherKb: 0
     property int otherCount: 0
     property real sampledKb: 0
-    // Bumped per sample so computed bindings re-evaluate.
-    property int revision: 0
 
     // SIGTERM is only offered for the user's own processes.
     property string me: Quickshell.env("USER") ?? ""
@@ -88,6 +86,5 @@ Item {
         root.otherKb = other
         root.otherCount = Math.max(0, rows.length - n)
         root.sampledKb = total
-        root.revision++
     }
 }

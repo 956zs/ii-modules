@@ -1,6 +1,7 @@
 // Vendored from lib/ConfigLoader.template.qml (golden master; see
 // lib/README.md). Simple variant: the bar widget is the owner (this module
 // has no window slot); the settings fragment is a read-mostly consumer.
+import QtQuick
 import Quickshell.Io
 import qs.modules.common
 
@@ -28,7 +29,15 @@ FileView {
     blockWrites: true
     atomicWrites: true
 
+    // A command such as `jq . new > file` empties the file before it writes it.
+    // Fill in the file once it is quiet, or the old values go over the edit.
+    property Timer fillIn: Timer {
+        interval: 100
+        onTriggered: root.writeAdapter()
+    }
+
     onFileChanged: {
+        fillIn.stop();
         root.materializing = true;
         reload();
     }
@@ -42,7 +51,7 @@ FileView {
     onLoaded: {
         root.materializing = false;
         if (root.owner)
-            writeAdapter();
+            fillIn.restart();
         root.ready = true;
     }
     onLoadFailed: error => {

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.widgets
@@ -24,6 +25,7 @@ ColumnLayout {
     id: panel
     required property var mem
     required property var procs
+    property bool shown: true
 
     anchors.left: parent.left
     anchors.right: parent.right
@@ -45,7 +47,6 @@ ColumnLayout {
     // mass regularly dwarfs any single process, and letting it into the area
     // layout squeezes the whole top set into slivers (readable beats fancy).
     readonly property var blockRows: {
-        procs.revision
         const items = []
         for (const p of procs.topProcs)
             items.push({ pid: p.pid, name: p.name, user: p.user, rss: p.rss, own: p.own })
@@ -171,6 +172,7 @@ ColumnLayout {
     CompositionBar {
         Layout.fillWidth: true
         implicitHeight: 24
+        animate: panel.shown
         segments: [
             { value: panel.mem.usedKb, color: Appearance.colors.colPrimary },
             { value: panel.mem.reclaimKb, color: Appearance.colors.colSecondaryContainer },
@@ -250,6 +252,7 @@ ColumnLayout {
     CompositionBar {
         Layout.fillWidth: true
         implicitHeight: 8
+        animate: panel.shown
         visible: panel.mem.swapTotal > 0
         segments: [
             { value: panel.mem.swapUsedKb, color: Appearance.colors.colTertiary },
@@ -300,14 +303,20 @@ ColumnLayout {
                     spacing: 2
 
                     Repeater {
-                        model: rowItem.rowData.items
+                        // Keeps the blocks between samples, and with them hover, tooltip and a pressed click.
+                        // Only the pid goes in: ScriptModel keeps the old value of an entry it moves.
+                        model: ScriptModel {
+                            values: rowItem.rowData.items.map(p => p.pid)
+                        }
 
                         Rectangle {
                             id: block
-                            required property var modelData
-                            readonly property bool armed: modelData.own && panel.armedPid === modelData.pid
+                            required property int modelData
+                            readonly property var proc: rowItem.rowData.items.find(p => p.pid === modelData)
+                                ?? { pid: modelData, name: "", user: "", rss: 0, own: false }
+                            readonly property bool armed: proc.own && panel.armedPid === proc.pid
 
-                            width: Math.max(6, (rowItem.width - 2 * (rowItem.rowData.items.length - 1)) * modelData.rss / rowItem.rowData.total)
+                            width: Math.max(6, (rowItem.width - 2 * (rowItem.rowData.items.length - 1)) * proc.rss / rowItem.rowData.total)
                             height: rowItem.height
                             radius: 6
                             color: armed ? Appearance.m3colors.m3errorContainer
@@ -328,7 +337,7 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: block.ink
-                                    text: block.armed ? Translation.tr("End?") : block.modelData.name
+                                    text: block.armed ? Translation.tr("End?") : block.proc.name
                                 }
                                 StyledText {
                                     anchors.horizontalCenter: parent.horizontalCenter
@@ -336,7 +345,7 @@ ColumnLayout {
                                     font.pixelSize: Appearance.font.pixelSize.smallest
                                     color: block.ink
                                     opacity: 0.8
-                                    text: panel.mem.fmtShort(block.modelData.rss)
+                                    text: panel.mem.fmtShort(block.proc.rss)
                                 }
                             }
 
@@ -344,15 +353,15 @@ ColumnLayout {
                                 id: blockMa
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: block.modelData.own ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: block.proc.own ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: {
-                                    if (!block.modelData.own)
+                                    if (!block.proc.own)
                                         return
-                                    if (panel.armedPid === block.modelData.pid) {
-                                        panel.requestKill(block.modelData.pid, block.modelData.name)
+                                    if (panel.armedPid === block.proc.pid) {
+                                        panel.requestKill(block.proc.pid, block.proc.name)
                                         panel.armedPid = -1
                                     } else {
-                                        panel.armedPid = block.modelData.pid
+                                        panel.armedPid = block.proc.pid
                                         disarmTimer.restart()
                                     }
                                 }
@@ -361,8 +370,8 @@ ColumnLayout {
                                     extraVisibleCondition: blockMa.containsMouse
                                     text: block.armed
                                           ? Translation.tr("Click again to send SIGTERM")
-                                          : `${block.modelData.name} · ${panel.mem.fmtShort(block.modelData.rss)} · PID ${block.modelData.pid}`
-                                            + (block.modelData.own ? "" : ` · ${block.modelData.user}`)
+                                          : `${block.proc.name} · ${panel.mem.fmtShort(block.proc.rss)} · PID ${block.proc.pid}`
+                                            + (block.proc.own ? "" : ` · ${block.proc.user}`)
                                 }
                             }
                         }
