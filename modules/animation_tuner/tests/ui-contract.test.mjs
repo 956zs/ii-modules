@@ -53,8 +53,81 @@ test('every motion on offer has a name, a symbol and a part on the stage', async
   for (const { id } of shown) assert.match(stage, new RegExp(`${id}: \\(\\) => `), id)
 })
 
-test('the stage rests while nobody sees it', async () => {
-  assert.match(await read('MotionStage.qml'), /Timer\s*{\s*id: clock[\s\S]*?running: root\.visible/)
+// The scripts of the stage, run against stand-ins for its objects.
+async function runStage(root = {}) {
+  const source = await read('MotionStage.qml')
+  const part = pattern => {
+    const found = pattern.exec(source)
+    assert.ok(found, `${pattern} is in the stage`)
+    return found[1]
+  }
+  Object.assign(root, {
+    drawn: true, step: 0, pressed: false, played: 0, asked: 0,
+    order: ['scroll'], motions: { scroll: { durationMs: 400 } }, steps: { scroll: () => root.played++ },
+    Window: { window: { update: () => root.asked++ } },
+  })
+  const clock = { running: true, restart() { this.running = true } }
+  const context = vm.createContext({ root, clock })
+  const run = code => vm.runInContext(code, context)
+  root.advance = run(`(${part(/\n    (function advance\(\) {[\s\S]*?\n    })/)})`)
+  const tick = part(/\n        onTriggered: (.*)/)
+  return {
+    root, clock,
+    seen: run(`(() => ${part(/readonly property bool seen: ({[\s\S]*?\n    })/)})`),
+    tick: () => { clock.running = false; run(tick) },
+    frame: run(`(${part(/target: root\.Window\.window\s+enabled: !root\.drawn\s+(function onFrameSwapped\(\) {[\s\S]*?\n        })/)})`),
+    choose: run(`(() => ${part(/\n    onOnlyChanged: ({[\s\S]*?\n    })/)})`),
+  }
+}
+
+test('the stage plays only where the page is scrolled to it', async () => {
+  const flick = { height: 700, contentY: 0 }
+  const content = { y: 0, parent: flick }
+  const page = { y: 60, parent: content }
+  const { root, clock, seen, choose } = await runStage({ y: 10, height: 190, visible: true, parent: page })
+
+  assert.equal(seen(), true)
+  content.y = -259
+  assert.equal(seen(), true, 'one pixel shows at the top')
+  content.y = -260
+  assert.equal(seen(), false, 'above the view')
+  page.y = 200
+  assert.equal(seen(), true, 'pushed back into view without a scroll')
+  content.y = 489
+  assert.equal(seen(), true, 'one pixel shows at the bottom')
+  content.y = 490
+  assert.equal(seen(), false, 'below the view')
+
+  content.parent = null
+  assert.equal(seen(), true, 'nothing to scroll')
+  root.visible = false
+  assert.equal(seen(), false)
+
+  assert.match(await read('MotionStage.qml'), /id: clock\s+interval: 300\s+running: root\.seen\n/)
+  for (const on of [false, true]) {
+    root.seen = on
+    clock.running = false
+    choose()
+    assert.equal(clock.running, on, 'another motion was chosen')
+  }
+})
+
+test('the stage waits for a step to be drawn before it plays the next', async () => {
+  const { root, clock, tick, frame } = await runStage({ seen: true })
+
+  tick()
+  assert.deepEqual([root.played, root.asked, clock.running], [1, 1, true])
+  tick()
+  assert.deepEqual([root.played, root.asked, clock.running], [1, 1, false], 'a window that draws nothing')
+  frame()
+  assert.equal(clock.running, true)
+  tick()
+  assert.equal(root.played, 2)
+
+  tick()
+  root.seen = false
+  frame()
+  assert.deepEqual([root.drawn, clock.running], [true, false], 'scrolled away in the meantime')
 })
 
 test('the curve can be changed by pointer, keyboard and numbers', async () => {
