@@ -22,6 +22,20 @@ Rectangle {
     property bool scrolled: false
     property int step: 0
 
+    // Whether the last step has been on the screen. A window that is minimized or on
+    // another workspace draws nothing.
+    property bool drawn: true
+    // Whether the page around it is scrolled to where the stage can be seen. mapToItem()
+    // would not notice when something above the stage changes height.
+    readonly property bool seen: {
+        let top = 0, at = root;
+        while (at && at.contentY === undefined) {
+            top += at.y;
+            at = at.parent;
+        }
+        return root.visible && (!at || (top < at.height && top + root.height > 0));
+    }
+
     readonly property var steps: ({
         elementMoveEnter: () => root.panelOpen = !root.panelOpen,
         elementMoveFast: () => root.toggled = !root.toggled,
@@ -45,6 +59,9 @@ Rectangle {
         root.steps[id]();
         root.step = (root.step + 1) % root.order.length;
         clock.interval = Math.max(id === "clickBounce" && root.pressed ? 160 : 450, root.motions[id].durationMs + 150);
+        root.drawn = false;
+        // A step may change nothing that shows, and then no frame would come by itself.
+        root.Window.window?.update();
         clock.restart();
     }
 
@@ -53,7 +70,8 @@ Rectangle {
         root.panelOpen = root.inPanel;
         root.pressed = false;
         clock.interval = 300;
-        clock.restart();
+        if (root.seen)
+            clock.restart();
     }
     // Do not wait out a slow step to show what was just chosen.
     onMotionsChanged: if (clock.running) {
@@ -70,8 +88,17 @@ Rectangle {
     Timer {
         id: clock
         interval: 300
-        running: root.visible
-        onTriggered: root.advance()
+        running: root.seen
+        onTriggered: if (root.drawn) root.advance()
+    }
+    Connections {
+        target: root.Window.window
+        enabled: !root.drawn
+        function onFrameSwapped() {
+            root.drawn = true;
+            if (root.seen && !clock.running)
+                clock.restart();
+        }
     }
 
     component Moves: NumberAnimation {
