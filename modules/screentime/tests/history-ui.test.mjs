@@ -222,7 +222,7 @@ test("daily and calendar-week reports are documented, translated, and versioned 
         // "No hourly detail" are frozen new sources pending the i18n handoff;
         // catalog entries land with that pass.
     }
-    assert.equal(manifest.version, "1.7.0")
+    assert.equal(manifest.version, "1.7.1")
     assert.match(manifest.description.en_US, /Daily and Weekly tabs/)
     assert.match(manifest.description.en_US, /last complete ISO calendar week/)
     assert.match(manifest.description.en_US, /per-app comparison/)
