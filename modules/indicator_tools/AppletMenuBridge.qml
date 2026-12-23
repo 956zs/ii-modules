@@ -66,6 +66,14 @@ MouseArea {
             root.menuRequested = true
     }
 
+    // Every change in the applet rebuilds a loaded menu, seen or not, and nm-applet scans for
+    // networks only when a menu is loaded anew.
+    Timer {
+        interval: 30000
+        running: root.loadedMenu !== null && !root.containsMouse && root.focusWindow === null
+        onTriggered: root.menuRequested = false
+    }
+
     onTrayItemChanged: {
         if (!root.trayItem) {
             root.openWhenLoaded = false
