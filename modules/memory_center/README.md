@@ -17,8 +17,10 @@ RSS treemap 程序面板，以及需認證的 swap 整理與 page-cache 清理�
 | `ps` | 面板開啟時取樣 top processes | `iimod check/install` 必要 |
 | `pkexec` | 執行需認證的 cleanup actions | `iimod check/install` 必要 |
 | shell polkit agent | 顯示 `pkexec` 認證 UI | stock ii 提供並由 probe 驗證 |
-| `sudo -A` | `pkexec` 非取消失敗時的一次 fallback | 可選，需 `SUDO_ASKPASS` |
-| `sh`, `sync`, `swapoff`, `swapon` | 執行 cleanup script | 使用對應 action 時需要 |
+| `sudo -A` | `pkexec` 無法執行 script 時的一次 fallback | 可選，需 `SUDO_ASKPASS` |
+| `sh`, `awk`, `sync` | 執行 cleanup script | 使用對應 action 時需要 |
+| `swapoff`, `swapon`, `findmnt`, coreutils, `grep`, `sed` | 關閉並重新啟用 swap | 整理 swap 時需要 |
+| `systemctl`, `systemd-escape` | 重新建立由 zram-generator 管理的 zram | 使用 zram-generator 時需要 |
 | `id`, `kill` | 辨識使用者並送出 `SIGTERM` | 程序操作時需要 |
 
 模塊宣告 `exec` capability。它不會無提示重試或在背景靜默執行 privileged action。
@@ -41,7 +43,7 @@ iimod install modules/memory_center/ --allow-patches
 | 點擊 bar 元件、側欄磁貼或 IPC | 切換詳細面板 |
 | 點自己的程序方塊兩次 | 武裝後送出 `SIGTERM` |
 | 點別人的程序方塊 | 只顯示資訊，不提供結束動作 |
-| 整理 swap | 認證後執行 `swapoff -a && swapon -a` |
+| 整理 swap | 認證後關閉所有使用中的 swap，再以原本的優先序逐一啟用 |
 | 清除快取 | 認證後執行 `sync; echo 3 > /proc/sys/vm/drop_caches` |
 
 IPC 入口：
@@ -102,8 +104,16 @@ panel 仍可使用；bar 隱藏且面板關閉時，`/proc/meminfo` 輪詢也會
 整理 swap 會把 swap pages 搬回 RAM。swap 為空，或 `MemAvailable` 小於 swap
 使用量時，按鈕會停用以避免反覆換頁。
 
-認證先嘗試 `pkexec sh -c ...`。使用者取消（exit 126）時立即停止；其他失敗才嘗試
-一次 `sudo -A sh -c ...`，兩者失敗時在面板顯示錯誤。
+- 啟用的對象是執行前 `/proc/swaps` 列出的每個裝置，包含不在 `/etc/fstab` 的 zram
+  與手動啟用的 swap；原本關閉的 swap 不會被啟用。
+- 有裝置無法關閉或無法重新啟用時，其餘裝置仍會恢復，面板則顯示錯誤訊息。
+- zram-generator 的 zram 由它的 systemd unit 重新建立，優先序取自 unit 設定。
+
+釋放量從 script 取得權限並開始執行時起算，不包含輸入密碼期間的變化。
+
+認證先嘗試 `pkexec sh -c ...`。使用者取消（exit 126）時立即停止；`pkexec` 無法執行
+script（exit 127）時才嘗試一次 `sudo -A sh -c ...`。script 本身失敗時不會重跑，
+直接在面板顯示錯誤。
 
 ### 取樣成本
 
