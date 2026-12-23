@@ -62,8 +62,10 @@ iimod install modules/osu_indicator/
 
 ## 資料與行為
 
-- 狀態檔由 daemon 原子寫入（暫存檔再 rename）。模組用 `FileView` 監看檔案，並每 5 秒
-  重讀一次作為備援；有倒數或計時在畫面上時另外每秒更新顯示。
+- 狀態檔由 daemon 原子寫入（暫存檔再 rename）。模組用 `FileView` 監看檔案，檔案一變就讀，
+  1 秒後再讀一次，其餘時間不讀檔。
+- 有倒數或計時在畫面上，或彈窗開著時，每秒更新顯示。膠囊所在的 bar 分頁沒顯示時，動畫與
+  計時都停下，狀態變化照常接收。
 - 模組不寫任何檔案；設定檔由 ConfigLoader 模式維護，不碰 shell 的 `config.json`。
 - bar 模組每個螢幕各一份實例，各自讀檔；沒有共享狀態，也沒有累計資料。
 
@@ -80,7 +82,7 @@ iimod install modules/osu_indicator/
 | 檔案 | 角色 |
 |---|---|
 | `bar.qml` | 膠囊：打擊圈圖示、動畫、計時文字、彈窗掛載 |
-| `OsuState.qml` | 狀態檔讀取、秒針與備援輪詢 |
+| `OsuState.qml` | 狀態檔讀取與秒針 |
 | `OsuStateLogic.js` | 純函式：解析狀態檔、顯示規則、時間格式、曲名拆分 |
 | `OsuPopup.qml` | hover 彈窗內容 |
 | `settings.qml` | 設定頁片段 |
