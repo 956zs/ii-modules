@@ -141,10 +141,52 @@ test('the server patch turns on inline replies and nothing else changes behaviou
 test('the item patch imports the module and passes the wrapper to the field', () => {
   const item = contentFor(ITEM)
   assert.match(item, /^import qs\.mod\.inline_reply as InlineReply$/m)
-  assert.match(item, /InlineReply\.ReplyField \{\n\s+Layout\.fillWidth: true\n\s+notif: root\.notificationObject\n\s+urgency: root\.notificationObject\.urgency\n\s+\}/)
+  assert.match(item, /InlineReply\.ReplyField \{\n\s+notif: root\.notificationObject\n\s+urgency: root\.notificationObject\.urgency\n\s+\}/)
   // Every property the patch sets exists on ReplyField.
   for (const name of ['notif', 'urgency'])
     assert.match(field, new RegExp(`property \\w+ ${name}:`), name)
+})
+
+test('an item creates the field only while its live notification offers a reply', () => {
+  const item = contentFor(ITEM)
+  // An inactive Loader builds nothing; it must also take no room in the item.
+  assert.equal(item.match(/InlineReply\.ReplyField/g).length, 1)
+  assert.match(item, /Loader \{\n\s+Layout\.fillWidth: true\n\s+active: .+\n\s+visible: active\n\s+sourceComponent: InlineReply\.ReplyField \{/)
+  const active = item.match(/^\s+active: (.+)$/m)[1]
+  const created = (notificationObject) => vm.runInNewContext(active, { root: { notificationObject } })
+  assert.equal(created({ notification: liveNotification() }), true)
+  assert.equal(created({ notification: liveNotification({ hasInlineReply: false }) }), false)
+  assert.equal(created({ notification: liveNotification({ hasInlineReply: undefined }) }), false, 'older Quickshell without the API')
+  assert.equal(created({ notification: null }), false, 'restored entry')
+  assert.equal(created(null), false)
+})
+
+test('a popup field drops the right-click menu before typing starts, a sidebar field keeps it', () => {
+  const body = field.match(/^    function startComposing\(\) \{\n[\s\S]*?\n    \}$/m)[0]
+  const start = (popup, menu) => {
+    const root = { available: true, inPopup: false, composing: false, refreshGroup() { root.inPopup = popup } }
+    // Like Qt: the default menu exists only once `menu` was read, and a null
+    // set before that does not last.
+    let read = false
+    let value = menu
+    const attached = {
+      get menu() { read = true; return value },
+      set menu(next) { if (read) value = next },
+    }
+    const input = { ContextMenu: menu === undefined ? undefined : attached, focused: false, forceActiveFocus() { input.focused = true } }
+    vm.runInNewContext(`${body}; startComposing()`, { root, field: input })
+    assert.equal(root.composing, true)
+    assert.equal(input.focused, true)
+    return attached.menu
+  }
+  const menu = {}
+  assert.equal(start(true, menu), null)
+  assert.equal(start(false, menu), menu)
+  assert.equal(start(true, null), null, 'typing again in the same field')
+  start(true, undefined) // a Qt without ContextMenu
+  // Both a click with any button and focus from elsewhere start through it.
+  assert.match(field, /onPressed: root\.startComposing\(\)/)
+  assert.match(field, /if \(field\.activeFocus\) \{\n\s+if \(!root\.composing\)\n\s+root\.startComposing\(\);/)
 })
 
 test('the popup takes the keyboard only while a reply is composed there', () => {
