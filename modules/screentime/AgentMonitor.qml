@@ -6,7 +6,8 @@ import Quickshell.Io
  * finds processes whose comm matches the configured regex (default
  * claude|codex), groups them into sessions (a matching process with no
  * matching ancestor is a session root) and sums the CPU ticks of each root's
- * whole subtree — the bash/tool children an agent spawns are its work too.
+ * whole subtree — the bash/tool children an agent spawns are its work too,
+ * also after they ended (cutime/cstime).
  *
  * QML keeps the previous sample per root pid; a session is "working" in a
  * window when its subtree burned more CPU than the threshold. Calibrated on
@@ -35,23 +36,24 @@ Item {
     readonly property int activePct: (store?.aiActiveCpuPct ?? 0) > 0 ? store.aiActiveCpuPct : 1
 
     readonly property int sampleMs: 10000
+    readonly property int ticksPerSec: 100 // USER_HZ of /proc/[pid]/stat
     property double lastSampleMs: 0
     property var prevCpu: ({})   // root pid -> cumulative subtree ticks
 
     // No single quotes allowed in the program: the shell line wraps it in them.
     readonly property string awkProg: `
-{
-  pid=$1
-  p=index($0,"(")
-  q=0
-  for(i=length($0); i>0; i--) if(substr($0,i,1)==")"){q=i;break}
-  if(p==0||q<=p) next
-  comm=substr($0,p+1,q-p-1)
-  split(substr($0,q+2),a," ")
-  PPID[pid]=a[2]; CPU[pid]=a[12]+a[13]
-  if (comm ~ re) M[pid]=1
-}
-END {
+BEGIN {
+  for (f=1; f<ARGC; f++) {
+    # A process can end between the glob and this read: skip it, never abort.
+    if ((getline < ARGV[f]) > 0) {
+      pid=$1; p=index($0,"("); n=split($0,s,")")
+      comm=substr($0,p+1,length($0)-length(s[n])-p-1)
+      $0=s[n]
+      PPID[pid]=$2; CPU[pid]=$12+$13+$14+$15
+      if (comm ~ ENVIRON["AGENT_RE"]) M[pid]=1
+    }
+    close(ARGV[f])
+  }
   for (pid in M) {
     anc=PPID[pid]; isroot=1; steps=0
     while (anc+0>1 && steps<64) { if (anc in M){isroot=0;break}; anc=PPID[anc]; steps++ }
@@ -86,11 +88,12 @@ END {
 
     Process {
         id: proc
-        // The user-configurable regex travels as an argv element ($1), never
-        // interpolated into the shell line.
+        // The user-configurable regex travels in the environment: never part
+        // of the shell line, and awk -v would eat its backslashes. The C
+        // locale makes awk a little faster and matches the pattern byte by byte.
         command: ["sh", "-c",
-            "printf 'clk %s\\n' \"$(getconf CLK_TCK)\"; exec awk -v re=\"$1\" '" + root.awkProg + "' /proc/[0-9]*/stat 2>/dev/null",
-            "screentime-agent-scan", root.procRegex]
+            "exec awk '" + root.awkProg + "' /proc/[0-9]*/stat 2>/dev/null"]
+        environment: ({ LC_ALL: "C", AGENT_RE: root.procRegex })
         stdout: StdioCollector {
             onStreamFinished: root.ingest(text)
         }
@@ -98,21 +101,18 @@ END {
 
     function ingest(text) {
         const nowMs = Date.now()
-        let clk = 100
         const cur = ({})
         for (const line of text.split("\n")) {
             const parts = line.trim().split(" ")
-            if (parts[0] === "clk") {
-                clk = Number(parts[1]) || 100
-            } else if (parts.length >= 2 && parts[0] !== "") {
+            if (parts.length >= 2 && parts[0] !== "")
                 cur[parts[0]] = Number(parts[1]) || 0
-            }
         }
         const prev = root.prevCpu
         const elapsed = root.lastSampleMs > 0 ? (nowMs - root.lastSampleMs) / 1000 : 0
         root.lastSampleMs = nowMs
         root.prevCpu = cur
-        if (!root.logic) return
+        // A scan can still be under way when tracking is switched off.
+        if (!root.tracking) return
 
         root.logic.aiSessionsNow = Object.keys(cur).length
 
@@ -123,7 +123,7 @@ END {
             return
         }
 
-        const threshold = Math.max(1, root.activePct / 100 * clk * elapsed)
+        const threshold = Math.max(1, root.activePct / 100 * root.ticksPerSec * elapsed)
         let active = 0
         for (const [pid, ticks] of Object.entries(cur)) {
             // A pid absent from prev is a new session: baseline this round.
