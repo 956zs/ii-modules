@@ -92,6 +92,16 @@ test('compact device action labels stay centered independently of side icons', a
   )
 })
 
+test('the device buttons of the Bluetooth panel are as wide as their label needs', async () => {
+  const { bluetoothEntry, bluetoothMenu } = await loadContract()
+
+  // The room kept beside the label is the room its width leaves free.
+  const kept = bluetoothEntry.match(/implicitWidth: Math\.ceil\(compactLabel\.implicitWidth\) \+ (\d+)/)?.[1]
+  assert.ok(Number(kept) >= 2 * 20)
+  assert.match(bluetoothEntry, new RegExp(`id: compactLabel\\s+anchors\\.centerIn: parent\\s+width: Math\\.max\\(0, parent\\.width - ${kept}\\)`))
+  assert.equal(bluetoothMenu.match(/Layout\.preferredWidth: Math\.max\(126, implicitWidth\)/g)?.length, 2)
+})
+
 test('known applet actions use Material icons while unknown actions keep native fallback', async () => {
   const { bluetoothEntry, wifiMenu } = await loadContract()
 

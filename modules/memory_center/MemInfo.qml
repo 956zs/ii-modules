@@ -91,5 +91,11 @@ Item {
         }
     }
 
-    FileView { id: fileMeminfo; path: "/proc/meminfo" }
+    // reload() is asynchronous: without blocking, text() is still the previous sample.
+    FileView {
+        id: fileMeminfo
+        path: "/proc/meminfo"
+        preload: false
+        blockAllReads: true
+    }
 }

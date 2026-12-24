@@ -35,6 +35,8 @@ edit("mod/screentime/DetailsPanel.qml", float("panel-screentime"));
 edit("mod/battery_trend/DetailPanel.qml", float("panel-battery"));
 edit("mod/aula_keys/KeyOverlay.qml", float("overlay-aula", "panel"));
 edit("mod/discord_notifs/main.qml", float("panel-discord", "background", "cfg.options.panelWidth"));
+// These two panels exist only while they are open.
+for (const id of ["screentime", "battery_trend"]) edit(`mod/${id}/main.qml`, (s) => s.replace("active: false", "active: true"));
 const bat = "({isLaptopBattery: true, state: UPowerDeviceState.Discharging, percentage: 0.64, changeRate: 7.8, timeToEmpty: 14100, timeToFull: 0})";
 edit("services/Battery.qml", (s) => s.replaceAll("UPower.displayDevice?.", `${bat}.`).replaceAll("UPower.displayDevice.", `${bat}.`));
 edit("mod/battery_trend/BatteryLogic.qml", (s) => s.replace("dev: UPower.displayDevice", `dev: ${bat}`).replaceAll("/sys/class/power_supply/", `${fx}/power/`).replace("target: root.dev", "target: null"));
@@ -42,7 +44,8 @@ edit("mod/memory_center/MemInfo.qml", (s) => s.replace('"/proc/meminfo"', `"${fx
 edit("mod/network_traffic/TrafficLogic.qml", (s) => s.replace('"/proc/net/dev"', `"${fx}/netdev"`).replace("    id: root\n", '    id: root\n    Component.onCompleted: SnapReg.obj("traffic", root)\n').replace("import Quickshell.Io\n", "import Quickshell.Io\nimport qs.modules.common\n"));
 edit("mod/network_traffic/AppTraffic.qml", (s) => s.replace("    id: root\n", '    id: root\n    Component.onCompleted: SnapReg.obj("apps", root)\n').replace(/import Quickshell\n/, "import Quickshell\nimport qs.modules.common\n"));
 // One moment of the animation, the same in every palette.
-edit("mod/animation_tuner/MotionStage.qml", (s) => s.replace("running: root.visible", "running: false").replace(/property bool (panelOpen|switched|toggled|grown): false/g, "property bool $1: true"));
+edit("mod/animation_tuner/MotionStage.qml", (s) => s.replace("running: root.seen", "running: false"));
+edit("mod/animation_tuner/MotionStage.qml", (s) => s.replace(/property bool (panelOpen|switched|toggled|grown): false/g, "property bool $1: true"));
 edit("services/ResourceUsage.qml", (s) => s.replace(/"\/proc\/meminfo"/, `"${fx}/meminfo"`).replace(/"\/proc\/stat"/, `"${fx}/stat"`));
 edit("modules/ii/bar/BarContent.qml", (s) => {
   for (const [id, n] of [["leftSectionRowLayout", "bar-left"], ["middleSection", "bar-middle"], ["rightSidebarButton", "bar-tray"]])

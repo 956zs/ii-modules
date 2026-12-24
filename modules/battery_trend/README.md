@@ -91,12 +91,13 @@ iimod install modules/battery_trend/ --allow-patches
 
 window-slot owner（`main.qml`，module host 只實例化一次）每 60 秒取樣一次，
 插拔電源或充放電狀態變化時立即補樣。Popup／面板開啟期間的 3 秒刷新只更新
-即時數字，不寫入歷史。
+即時數字，不寫入歷史；關閉後 bar 元件的百分比改回 UPower 的數值。
 
 取樣、寫盤、設定預設補齊、詳細面板與 IPC 全部由 window-slot owner 持有。
 每個螢幕的 bar instance 與 stock popup 都是 watched-reader，從同一份設定檔
-重建自己的視圖；點擊一律經 IPC 請 owner 開面板，因此不存在 primary 選舉，
-螢幕增減或 shell reload 也不會讓 IPC target 失效。
+重建自己的視圖；bar instance 在 `showBar` 開啟後才讀取歷史。點擊一律經 IPC 請
+owner 開面板，因此不存在 primary 選舉，螢幕增減或 shell reload 也不會讓 IPC
+target 失效。
 
 `showBar: false` 只隱藏版面；取樣與 IPC 由 window slot 持續運作，不留下 bar
 空白。這讓 stock 電池環保留主要入口，同時避免重複占用 bar。
@@ -112,14 +113,17 @@ window-slot owner（`main.qml`，module host 只實例化一次）每 60 秒取�
 | sessions | 最近 120 段 | 事件 | 充放電種類、起訖時間與百分比 |
 
 歷史以單一 JSON 字串 `histState` 寫入，避免熱重載時讀到跨欄位撕裂快照。整點或
-跨日的第一個樣本會先定稿上一層，再立即寫盤；一般取樣寫入會節流。
+跨日的第一個樣本會先定稿上一層。跨日或存入一段 session 時立即寫盤，其餘取樣每分鐘
+最多寫盤一次，並包含當下的樣本。
 
 相鄰樣本間隔超過三倍取樣週期時視為休眠或關機斷點。圖表會顯示斷線，且該段
 電量差不納入「在用耗電速率」。
 
 ## 分析語意
 
-- **平滑功耗**：sysfs 瞬時功耗的 EMA，`alpha = 0.3`。
+- **平滑功耗**：sysfs 瞬時功耗的 EMA，`alpha = 0.3`；充放電狀態改變時重新起算。
+- **充電**：只計 UPower 回報正在充電的時間。接上電源但電量停在充電上限時不算充電，
+  24 小時圖也不填色。
 - **剩餘時間**：最近 30 分鐘、同狀態且無斷點樣本的最小平方法回歸；少於五個
   樣本或斜率方向不合理時顯示「量測中」。
 - **在用耗電速率**：清醒放電期間的百分比差，除以清醒放電時數。

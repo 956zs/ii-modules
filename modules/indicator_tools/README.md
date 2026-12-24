@@ -83,6 +83,9 @@ stock `RippleButton` 是唯一 pointer owner。Renderer 透過 `LazyLoader.activ
 建立，popup 在 layout 尺寸穩定後才播放既有動畫；真實 popup window handle 會加入
 focus grab，讓內部 action、同圖示 toggle 與點外關閉能共存。
 
+指標移到圖示上時才載入選單；選單關閉且指標離開 30 秒後會卸載。`nm-applet` 只在選單
+重新載入時掃描網路，因此隔一段時間再指向 Wi-Fi 圖示，會觸發一次掃描並更新清單。
+
 ## 卸載
 
 ```bash

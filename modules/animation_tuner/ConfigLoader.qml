@@ -40,7 +40,6 @@ FileView {
     onLoadFailed: error => {
         if (error !== FileViewError.FileNotFound) return
         root.materializing = false
-        if (root.writable) writeAdapter()
         root.ready = true
     }
 

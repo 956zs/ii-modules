@@ -13,7 +13,7 @@ import "AulaKeysLogic.js" as Logic
 Item {
     id: root
 
-    // False while no mode needs osu! (always/off) to stop the fallback poll.
+    // False while no mode needs osu! (always/off): the file is not watched then.
     property bool active: true
 
     readonly property string path: {
@@ -31,11 +31,28 @@ Item {
     // True while osu!lazer shows a results screen; absent in older daemons.
     property bool results: false
 
+    // Clearing the path neither loads nor fails, so without this the last
+    // state would still count when a mode that needs osu! is picked again. The
+    // beatmap stays: the same play may go on and needs its label.
+    onActiveChanged: {
+        if (root.active)
+            return;
+        root.record = Object.assign(OsuLogic.offState(), {
+            beatmap: root.record.beatmap
+        });
+        root.results = false;
+    }
+
     FileView {
         id: file
         path: root.active ? root.path : ""
         watchChanges: true
-        onFileChanged: reload()
+        // No file just means no daemon.
+        printErrors: false
+        onFileChanged: {
+            reload();
+            settle.restart();
+        }
         onLoaded: {
             const content = text();
             root.record = OsuLogic.parseState(content);
@@ -47,12 +64,11 @@ Item {
         }
     }
 
-    // The daemon replaces the file by rename, which some watchers report
-    // once and then lose; a 5 s re-read keeps the state honest.
+    // Two writes in quick succession can arrive as one change with the first
+    // text read. Reading once more afterwards gets the last one.
     Timer {
-        interval: 5000
-        repeat: true
-        running: root.active && root.path !== ""
+        id: settle
+        interval: 1000
         onTriggered: file.reload()
     }
 }

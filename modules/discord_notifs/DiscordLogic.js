@@ -29,18 +29,29 @@ function isDiscord(appName, appNames) {
     return appNames.indexOf(String(appName || "").toLowerCase()) >= 0
 }
 
+// Index of the "(" that pairs with the final ")", or -1. Server names and post titles can hold parentheses too.
+function lastGroupStart(s) {
+    if (s.charAt(s.length - 1) !== ")") return -1
+    var depth = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+        if (s[i] === ")") depth++
+        else if (s[i] === "(" && --depth === 0) return i
+    }
+    return -1
+}
+
 // kind: "dm" | "server" | "system"
 function classify(summary, body) {
     var s = clean(summary).replace(/\s*\n\s*/g, " ")
     var b = clean(body)
     var reaction = /^Reacted\s/.test(b)
-    var m = s.match(/^(.*?)\s*\(([^()]*)\)$/)
-    if (m && /#/.test(m[2])) {
+    var open = lastGroupStart(s)
+    var loc = open >= 0 ? s.slice(open + 1, -1) : ""
+    if (loc.indexOf("#") >= 0) {
         // "(#channel, Server)" or "(Post title in #forum, Server)": the last comma splits the server off.
-        var loc = m[2]
         var cut = loc.lastIndexOf(", ")
         return {
-            kind: "server", reaction: reaction, sender: m[1],
+            kind: "server", reaction: reaction, sender: s.slice(0, open).trim(),
             channel: cut >= 0 ? loc.slice(0, cut) : loc,
             server: cut >= 0 ? loc.slice(cut + 2) : ""
         }
@@ -69,7 +80,15 @@ function isFilter(name) {
     return FILTERS.indexOf(name) >= 0
 }
 
-// Entries newest first, Discord only, filtered, capped. `list` items need appName/summary/body/time/image.
+// "image://qsimage/<n>" names a picture held by the running shell. In an entry restored from disk (no
+// notification object) the same number belongs to another notification.
+function liveImage(n) {
+    var url = n.image || ""
+    return !n.notification && url.indexOf("image://qsimage/") === 0 ? "" : url
+}
+
+// Entries newest first, Discord only, filtered, capped.
+// `list` items need appName/summary/body/time/image/notification.
 function select(list, appNames, filter, maxItems) {
     var out = []
     for (var i = 0; i < list.length; i++) {
@@ -77,7 +96,7 @@ function select(list, appNames, filter, maxItems) {
         if (!isDiscord(n.appName, appNames)) continue
         var c = classify(n.summary, n.body)
         out.push({
-            id: n.notificationId, time: n.time, image: n.image || "",
+            id: n.notificationId, time: n.time, image: liveImage(n),
             kind: c.kind, reaction: c.reaction, sender: c.sender,
             channel: c.channel, server: c.server, body: clean(n.body)
         })

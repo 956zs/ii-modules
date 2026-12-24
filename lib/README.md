@@ -32,6 +32,8 @@ differ. It verifies skeleton invariants on every `modules/*/ConfigLoader.qml`:
 
 - `watchChanges: true`, `blockWrites: true`, `atomicWrites: true`
 - a materialization (or internal-reload) guard around the reload/write echo
+- no `writeAdapter()` in `onLoaded` or `onLoadFailed`: the owner fills in the file only
+  once it has been quiet for a moment
 - `onLoadFailed` materializes defaults only for `FileNotFound`
 - a `ready` flag
 - `path` targets `Directories.shellConfig + "/modules/<module id>.json"`

@@ -151,8 +151,11 @@ Item {
     }
 
     // New arguments: restart a running feed at once, and skip a pending
-    // backoff (the change may be the fix for a failing command).
+    // backoff (the change may be the fix for a failing command). A feed that
+    // is being stopped still counts as running, but must not start again.
     function relaunch() {
+        if (!root.active)
+            return;
         root.attempt = 0;
         if (proc.running) {
             root.restartNow = true;
@@ -171,7 +174,11 @@ Item {
     onDepthHzChanged: Qt.callLater(root.relaunch)
     onBinaryChanged: Qt.callLater(root.relaunch)
     onRecordChanged: Qt.callLater(root.relaunch)
-    onLabelChanged: Qt.callLater(root.relaunch)
+    // Without a recording the label is not part of the command.
+    onLabelChanged: {
+        if (root.record)
+            Qt.callLater(root.relaunch);
+    }
     onActiveChanged: {
         if (root.active) {
             root.attempt = 0;

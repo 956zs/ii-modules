@@ -5,6 +5,7 @@ import qs.modules.common.functions
 /*
  * A small desktop on which every motion plays with the values it has now.
  * With `only` just that one plays, so a name never has to be guessed.
+ * It rests after a while: a running animation costs CPU for as long as it runs.
  */
 Rectangle {
     id: root
@@ -21,6 +22,25 @@ Rectangle {
     property bool grown: false
     property bool scrolled: false
     property int step: 0
+    // Four rounds of all motions.
+    readonly property int playSteps: 36
+    property int stepsLeft: playSteps
+    // Never in the middle of a round or with a button held down.
+    readonly property bool resting: root.stepsLeft <= 0 && root.step === 0 && !root.pressed
+
+    // Whether the last step has been on the screen. A window that is minimized or on
+    // another workspace draws nothing.
+    property bool drawn: true
+    // Whether the page around it is scrolled to where the stage can be seen. mapToItem()
+    // would not notice when something above the stage changes height.
+    readonly property bool seen: {
+        let top = 0, at = root;
+        while (at && at.contentY === undefined) {
+            top += at.y;
+            at = at.parent;
+        }
+        return root.visible && (!at || (top < at.height && top + root.height > 0));
+    }
 
     readonly property var steps: ({
         elementMoveEnter: () => root.panelOpen = !root.panelOpen,
@@ -34,7 +54,7 @@ Rectangle {
     readonly property var order: root.only !== "" ? [root.only]
         : ["elementMoveEnter", "elementMoveFast", "elementResize", "scroll", "elementMoveSmall", "elementMove",
             "clickBounce", "clickBounce", "elementMoveEnter"]
-    readonly property bool inPanel: ["elementMoveFast", "elementResize", "scroll"].includes(root.only)
+    readonly property list<string> inPanel: ["elementMoveFast", "elementResize", "scroll"]
 
     function shade(id) {
         return root.only === "" || root.only === id ? 1 : 0.3;
@@ -45,21 +65,33 @@ Rectangle {
         root.steps[id]();
         root.step = (root.step + 1) % root.order.length;
         clock.interval = Math.max(id === "clickBounce" && root.pressed ? 160 : 450, root.motions[id].durationMs + 150);
-        clock.restart();
+        root.drawn = false;
+        // A step may change nothing that shows, and then no frame would come by itself.
+        root.Window.window?.update();
+        root.stepsLeft--;
+        if (!root.resting)
+            clock.restart();
+    }
+
+    function replay() {
+        root.stepsLeft = root.playSteps;
+        if (root.seen)
+            clock.restart();
     }
 
     onOnlyChanged: {
         root.step = 0;
-        root.panelOpen = root.inPanel;
+        root.panelOpen = root.inPanel.includes(root.only);
         root.pressed = false;
         clock.interval = 300;
-        clock.restart();
+        root.replay();
     }
     // Do not wait out a slow step to show what was just chosen.
-    onMotionsChanged: if (clock.running) {
+    onMotionsChanged: if (clock.running || root.resting) {
         clock.interval = 150;
-        clock.restart();
+        root.replay();
     }
+    onSeenChanged: if (root.seen) root.stepsLeft = root.playSteps
 
     implicitHeight: 190
     radius: Appearance.rounding.normal
@@ -67,11 +99,27 @@ Rectangle {
     clip: true
     Accessible.ignored: true
 
+    HoverHandler {
+        onHoveredChanged: if (hovered && root.resting) {
+            clock.interval = 150;
+            root.replay();
+        }
+    }
+
     Timer {
         id: clock
         interval: 300
-        running: root.visible
-        onTriggered: root.advance()
+        running: root.seen
+        onTriggered: if (root.drawn) root.advance()
+    }
+    Connections {
+        target: root.Window.window
+        enabled: !root.drawn
+        function onFrameSwapped() {
+            root.drawn = true;
+            if (root.seen && !root.resting && !clock.running)
+                clock.restart();
+        }
     }
 
     component Moves: NumberAnimation {
@@ -168,7 +216,7 @@ Rectangle {
         height: root.height - 62
         radius: Appearance.rounding.small
         color: Appearance.colors.colLayer2
-        opacity: root.only === "" || root.inPanel ? 1 : root.shade("elementMoveEnter")
+        opacity: root.only === "" || root.inPanel.includes(root.only) ? 1 : root.shade("elementMoveEnter")
         Behavior on shown {
             Moves {
                 token: "elementMoveEnter"

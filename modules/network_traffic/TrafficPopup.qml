@@ -72,13 +72,16 @@ StyledPopup {
     property real pingMs: -1 // -1 pending, -2 timeout/unreachable
     property int latencyGeneration: 0
 
-    onActiveChanged: {
+    // onActiveChanged would run before latencyActive has changed.
+    onLatencyActiveChanged: {
         latencyGeneration++
         pingMs = -1
-        if (latencyActive)
+        if (latencyActive) {
             startDnsDiscovery()
-        else
+        } else {
             stopLatencyProcesses()
+            resolvedDns = ""
+        }
     }
 
     onPingHostChanged: {
@@ -172,17 +175,6 @@ StyledPopup {
                     return
                 if (exitCode !== 0) root.pingMs = -2
             }
-        }
-
-        // The stock Network service only refreshes on nmcli monitor events —
-        // connection changes, not signal drift. Poll its public update() while
-        // the popup is open so the header icon tracks live signal strength.
-        Timer {
-            running: root.active
-            interval: 5000
-            repeat: true
-            triggeredOnStart: true
-            onTriggered: Network.update()
         }
 
         // Stock StyledPopupHeaderRow, unrolled so the icon can animate: the

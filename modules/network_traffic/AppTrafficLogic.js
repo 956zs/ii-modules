@@ -491,6 +491,35 @@ function nethogsCommand(seconds) {
     return ["stdbuf", "-oL", "nethogs", "-t", "-C", "-v", "2", "-d", String(seconds)]
 }
 
+// The addresses nethogs would learn at start, from /proc/net/fib_trie and
+// /proc/net/if_inet6. An IPv4 address stays when its interface goes down and its
+// subnet does not, so both are listed. Containers add and remove IPv6 link-local
+// addresses all the time, so those are left out.
+function localAddresses(fibTrie, inet6) {
+    const addresses = new Set()
+    let address = ""
+    for (const line of (fibTrie ?? "").split("\n")) {
+        const leaf = line.match(/\|-- (\S+)$/)
+        if (leaf) address = leaf[1]
+        else if (/\/32 host LOCAL$/.test(line)) addresses.add(address)
+        else if (/\/(?!32)\d+ link UNICAST$/.test(line)) addresses.add(`${address} subnet`)
+    }
+    for (const line of (inet6 ?? "").split("\n")) {
+        const fields = line.trim().split(/\s+/)
+        if (fields.length === 6 && fields[3] !== "10" && fields[3] !== "20")
+            addresses.add(`${fields[0]} ${fields[5]}`)
+    }
+    return [...addresses]
+}
+
+// With -v 2 nethogs keeps every process, connection and attributed UDP packet
+// it has seen. `lines` is the length of one snapshot, `readStatus` returns the
+// text of /proc/<pid>/status. A fresh start costs about 0.5 s of CPU time.
+function nethogsOutgrown(ageMs, lines, readStatus) {
+    if (!(ageMs >= 60000)) return false
+    return lines > 200 || Number((readStatus() ?? "").match(/^VmRSS:\s+(\d+)/m)?.[1]) > 131072
+}
+
 function parseNethogsLine(data) {
     if (typeof data !== "string") return null
     const line = data.trim()
@@ -663,8 +692,7 @@ function commitNethogsBatch(batch, lastCum, elapsed, commByPid, pendingDelta) {
         nextCum[entryId] = { rx: entry.rx, tx: entry.tx }
         // nethogs counters start at zero when nethogs starts tracking a
         // process and never shrink while it does (closed-connection bytes are
-        // kept). A row that is new, or shrank, was (re)created after nethogs
-        // dropped it for idling: every byte it reports is new traffic.
+        // kept). Every byte of a row that is new, or shrank, is new traffic.
         const reset = !previous || entry.rx < previous.rx || entry.tx < previous.tx
         const drx = reset ? entry.rx : entry.rx - previous.rx
         const dtx = reset ? entry.tx : entry.tx - previous.tx

@@ -369,10 +369,11 @@ wait_while_held() {
             exit 0
         fi
     fi
-    printf '%s\n' "$$" >"$hold_file"
-    chmod 600 -- "$hold_file" 2>/dev/null
+    # `resume` may signal as soon as the PID is in the file.
     trap release_hold EXIT
     trap 'release_hold; echo "idle-mode-gate: input, not suspending"; exit 0' TERM INT HUP
+    printf '%s\n' "$$" >"$hold_file"
+    chmod 600 -- "$hold_file" 2>/dev/null
     echo "idle-mode-gate: mode off, $why, not suspending, checking again every $recheck s for up to $max_hold min"
     while :; do
         # The next check comes after recheck seconds, or when the release

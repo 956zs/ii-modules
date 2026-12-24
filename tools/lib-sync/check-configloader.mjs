@@ -40,6 +40,12 @@ const RULES = {
   "block-writes": (t) => /\bblockWrites:\s*true\b/.test(t),
   "atomic-writes": (t) => /\batomicWrites:\s*true\b/.test(t),
   "materializing-guard": (t) => /\bmaterializing\b/.test(t) || /\binternalReload\b/.test(t),
+  // A file read in the middle of an edit is empty or missing; writing back at once loses the edit.
+  "settled-write-back": (t) =>
+    ["onLoaded", "onLoadFailed"].every((handler) => {
+      const block = t.match(new RegExp(`\\n    ${handler}: [^\\n]*\\{\\n([\\s\\S]*?)\\n    \\}`));
+      return block !== null && !/\bwriteAdapter\(\)/.test(block[1]);
+    }),
   "ready-flag": (t) => /\bproperty\s+bool\s+ready\b/.test(t),
   "load-failed-file-not-found": (t) =>
     /\bonLoadFailed\b/.test(t) && /FileViewError\.FileNotFound/.test(t),

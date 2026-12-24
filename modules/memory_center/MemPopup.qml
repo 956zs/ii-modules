@@ -76,6 +76,7 @@ StyledPopup {
             Layout.fillWidth: true
             implicitWidth: 220
             implicitHeight: 10
+            animate: root.active
             segments: [
                 { value: root.mem.usedKb, color: Appearance.colors.colPrimary },
                 { value: root.mem.reclaimKb, color: Appearance.colors.colSecondaryContainer },

@@ -66,6 +66,8 @@ iimod install modules/adaptive_bar/ --allow-patches
 - 不寫入 shell `config.json`，也不修改 `tray.pinnedItems`；收合只影響顯示。
 - 每個螢幕的 bar 各自計算，多螢幕不同解析度互不影響。
 - 輸入變動後等 40 ms 讓 layout 穩定再重算，Revealer 動畫結束前不會反覆調整。
+- 每種 bar 寬度最後一次的結果只留在記憶體。解鎖或重新開啟 bar 時先沿用它，不會先閃過
+  stock 版面；shell 啟動後第一次建立 bar 時，仍會短暫顯示 stock 版面。
 
 ## 限制
 

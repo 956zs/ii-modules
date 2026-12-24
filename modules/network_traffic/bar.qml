@@ -173,13 +173,21 @@ BarGroup {
             fill: 0
             iconSize: root.iconSize
             color: speed >= 1024 ? Appearance.colors.colOnLayer1 : Appearance.colors.colOnLayer1Inactive
+            onEnabledChanged: if (enabled) opacity = 1
 
-            SequentialAnimation {
-                running: arrow.visible && arrow.speed >= root.breatheThreshold
+            // One sine wave is a breath down and up. Two animators in a row
+            // would leave the wrong opacity behind when they stop midway.
+            // A hidden bar page stays visible but is not enabled; the arrow
+            // keeps its opacity while that page fades out.
+            OpacityAnimator {
+                target: arrow
+                running: arrow.visible && arrow.enabled && arrow.speed >= root.breatheThreshold
                 loops: Animation.Infinite
-                onStopped: arrow.opacity = 1
-                NumberAnimation { target: arrow; property: "opacity"; to: 0.3; duration: 600; easing.type: Easing.InOutSine }
-                NumberAnimation { target: arrow; property: "opacity"; to: 1; duration: 600; easing.type: Easing.InOutSine }
+                from: 1
+                to: 0.3
+                duration: 1200
+                easing.type: Easing.SineCurve
+                onStopped: if (arrow.enabled) arrow.opacity = 1
             }
         }
 

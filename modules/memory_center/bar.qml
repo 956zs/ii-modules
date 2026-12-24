@@ -144,11 +144,13 @@ BarGroup {
             active: false
 
             component: PanelShell {
+                id: shell
                 panelWidth: 440
 
                 MemPanel {
                     mem: memInfo
                     procs: procTop
+                    shown: shell.visible
                 }
             }
         }

@@ -7,8 +7,7 @@ import "OsuStateLogic.js" as Logic
  * Reader for the osu-state daemon's file. Only reads: the daemon
  * ($XDG_RUNTIME_DIR/osu-state.json, written atomically by rename) is the
  * single place that detects anything. Watches the file, re-reads on change,
- * and ticks once a second only while a timer is on screen. A slow fallback
- * poll covers watchers that miss a rename-replaced inode.
+ * and ticks once a second only while a timer is on screen.
  */
 Item {
     id: root
@@ -18,8 +17,11 @@ Item {
     property bool showWhenMenu: true
     // Whether the bar shows the timer text (drives the 1 s ticker).
     property bool showTimer: true
-    // Set false while nothing is on screen to stop the fallback poll.
+    // Set false while nothing is on screen to stop the ticker. The file is
+    // still watched: the pill must come back on its own.
     property bool active: true
+    // The popup shows how long the state has lasted, in every state.
+    property bool popupOpen: false
 
     readonly property string path: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") ?? "";
@@ -46,7 +48,12 @@ Item {
         id: file
         path: root.path
         watchChanges: true
-        onFileChanged: reload()
+        // No file just means no daemon.
+        printErrors: false
+        onFileChanged: {
+            reload();
+            settle.restart();
+        }
         onLoaded: root.apply(text())
         onLoadFailed: root.apply("")
     }
@@ -55,17 +62,16 @@ Item {
     Timer {
         interval: 1000
         repeat: true
-        running: root.active && Logic.needsTicker(root.record, root.showTimer)
+        triggeredOnStart: true
+        running: root.active && (root.popupOpen || Logic.needsTicker(root.record, root.showTimer))
         onTriggered: root.nowSecs = Date.now() / 1000
     }
 
-    // Fallback poll: the daemon replaces the file by rename, which some
-    // watchers report once and then lose; a 5 s re-read keeps the pill
-    // honest at negligible cost.
+    // Two writes in quick succession can arrive as one change with the first
+    // text read. Reading once more afterwards gets the last one.
     Timer {
-        interval: 5000
-        repeat: true
-        running: root.active && root.path !== ""
+        id: settle
+        interval: 1000
         onTriggered: file.reload()
     }
 }

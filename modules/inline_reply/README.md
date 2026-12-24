@@ -25,6 +25,7 @@ Tier B 模組，讓 ii 的通知彈窗和側欄通知列表可以直接回覆訊
 - 彈窗在回覆欄正在輸入或還有文字時不會自動消失；交還後回到 stock 行為（指標不在通知
   上就立刻收起）。
 - 側欄通知列表本來就能接收鍵盤，回覆欄直接可用，Esc 只會清空回覆欄，不會關閉側欄。
+- 彈窗裡的回覆欄沒有右鍵選單，貼上用 Ctrl+V；側欄的回覆欄有。
 
 ## 需求
 
@@ -95,13 +96,16 @@ inline reply 的 stock 狀態。
 | 2 | `Notifications.qml` 的 `timeoutNotification()` | `iimpReplyHold` 時不收起彈窗 |
 | 3 | `Notifications.qml` 的 service 屬性區 | `iimpReplyComposer`：正在彈窗輸入的通知 id（-1 為無） |
 | 4 | `NotificationItem.qml` 的 import 區 | `import qs.mod.inline_reply as InlineReply` |
-| 5 | `NotificationItem.qml` 的 action 列之前 | 插入 `InlineReply.ReplyField` |
+| 5 | `NotificationItem.qml` 的 action 列之前 | 插入 `Loader`，只有 live 通知提供回覆時才建立 `InlineReply.ReplyField` |
 | 6 | `NotificationPopup.qml` 的 `PanelWindow` | 有人輸入時 `keyboardFocus: OnDemand` 與 `HyprlandFocusGrab`，點外面清除 |
 
 回覆欄用 `ReplyLogic.hostGroup()` 往上找 stock `NotificationGroup`，以它的 `popup`
 屬性區分彈窗與側欄；只有彈窗裡的回覆欄會設定 `iimpReplyHold` 與
 `iimpReplyComposer`。回覆欄被銷毀（例如右側欄打開時 stock `timeoutAll()` 收起彈窗）
 時會清掉這兩個值，下一個彈窗不會繼承鍵盤。
+
+彈窗的輸入範圍只到通知本身，Qt 的右鍵選單會超出範圍而點不到，還會搶走焦點讓彈窗收起。
+所以彈窗裡的回覆欄在開始輸入時會拿掉這個選單。
 
 補丁 5 的錨點 `                Item {` 是以子字串比對；目前只有 action 列那一行符合，
 並有 probe 確認它就是 `StyledFlickable { // Notification actions` 的外層。上游若新增

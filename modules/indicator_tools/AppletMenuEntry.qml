@@ -41,6 +41,7 @@ RippleButton {
     readonly property bool togglePresentation: presentation === "toggle"
     readonly property bool toggleChecked: normalizedLabel.startsWith("Turn Bluetooth Off")
         || normalizedLabel.startsWith("Make Undiscoverable")
+        || normalizedLabel.startsWith("Discoverable")
 
     signal dismiss()
     signal openSubmenu(handle: QsMenuHandle, title: string)
@@ -61,7 +62,7 @@ RippleButton {
             return Translation.tr("Audio profiles for %1").arg(label.slice(19))
         if (label.startsWith("Reconnect to")) return Translation.tr("Reconnect")
         if (label.startsWith("Audio and input profiles on "))
-            return Translation.tr("Audio and input profiles")
+            return Translation.tr("Audio and input profiles on %1").arg(label.slice(28))
         if (/^Devices(?:…)?$/.test(label)) return Translation.tr("Devices")
         if (/^Adapters(?:…)?$/.test(label)) return Translation.tr("Adapters")
         if (/^Local Services(?:…)?$/.test(label)) return Translation.tr("Local services")
@@ -236,14 +237,14 @@ RippleButton {
             id: compactContent
             visible: root.centerCompactContent
             anchors.fill: parent
-            implicitWidth: 126
+            // The label is centred in the button, so both sides keep room for an icon.
+            implicitWidth: Math.ceil(compactLabel.implicitWidth) + 56
             implicitHeight: 20
 
             Item {
                 id: compactLeading
                 anchors {
                     left: parent.left
-                    leftMargin: root.horizontalPadding
                     verticalCenter: parent.verticalCenter
                 }
                 implicitWidth: 20
@@ -275,7 +276,7 @@ RippleButton {
             StyledText {
                 id: compactLabel
                 anchors.centerIn: parent
-                width: Math.max(0, parent.width - 72)
+                width: Math.max(0, parent.width - 56)
                 horizontalAlignment: Text.AlignHCenter
                 text: root.labelText
                 elide: Text.ElideRight
@@ -287,7 +288,6 @@ RippleButton {
                 id: compactTrailing
                 anchors {
                     right: parent.right
-                    rightMargin: root.horizontalPadding
                     verticalCenter: parent.verticalCenter
                 }
                 visible: root.menuEntry.hasChildren

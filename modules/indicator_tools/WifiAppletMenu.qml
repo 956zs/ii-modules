@@ -36,19 +36,8 @@ PopupWindow {
     onTargetPanelHeightChanged: settleTimer.restart()
 
     function normalizedLabel(text) {
-        const source = String(text ?? "")
-        let result = ""
-        for (let i = 0; i < source.length; ++i) {
-            if (source[i] !== "_") {
-                result += source[i]
-            } else if (i + 1 < source.length && source[i + 1] === "_") {
-                result += "_"
-                ++i
-            } else if (i + 1 >= source.length) {
-                result += "_"
-            }
-        }
-        return result.replace(/\.\.\.$/, "…").trim()
+        // Quickshell has already resolved the "_" mnemonics; what is left belongs to the name.
+        return String(text ?? "").replace(/\.\.\.$/, "…").trim()
     }
 
     function displayLabel(entry) {
@@ -112,6 +101,10 @@ PopupWindow {
             settleTimer.restart()
             return
         }
+        // Layouts wait for a visible window; the height has to be final before the panel grows.
+        stackView.currentItem.settle()
+        settleTimer.stop()
+        root.settledPanelHeight = Math.max(1, root.targetPanelHeight)
         root.revealed = false
         root.visible = true
         Qt.callLater(() => root.revealed = true)
@@ -378,6 +371,25 @@ PopupWindow {
             menu: page.handle
         }
 
+        function settle() { pageColumn.ensurePolished() }
+
+        // nm-applet replaces its whole menu on every change: go on with the new submenu of that name.
+        // A timer, unlike Qt.callLater, ends with the page when the applet itself goes away.
+        onHandleChanged: if (isSubmenu && !handle) reattachTimer.restart()
+        Timer {
+            id: reattachTimer
+            interval: 0
+            onTriggered: page.reattach()
+        }
+        function reattach() {
+            const next = stackView.get(0)?.entries.find(entry => entry.hasChildren
+                && root.displayLabel(entry) === page.pageTitle)
+            if (next)
+                page.handle = next
+            else if (stackView.currentItem === page)
+                stackView.pop()
+        }
+
         Component.onCompleted: shown = true
         StackView.onActivating: shown = true
         StackView.onDeactivating: shown = false
@@ -456,7 +468,7 @@ PopupWindow {
                 }
 
                 Repeater {
-                    model: page.entries
+                    model: ScriptModel { values: page.entries }
                     delegate: MenuEntry {
                         required property QsMenuEntry modelData
 

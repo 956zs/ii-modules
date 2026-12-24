@@ -29,10 +29,12 @@ Item {
 
     readonly property int sideMax: Math.min(root.stockSideWidth, Fit.clampInt(config.options.centerSideMaxWidth, Fit.SIDE_SETTING_MIN, Fit.SIDE_SETTING_MAX, Fit.SIDE_SETTING_MAX))
 
-    // Applied by the BarContent patch.
-    property int fold: 0
-    property int side: root.sideMax
-    property int overflow: 0
+    // Applied by the BarContent patch. A bar that is built again starts from the
+    // last plan for its width, so its first frame already fits.
+    readonly property var last: Fit.last[root.barWidth] ?? null
+    property int fold: root.last?.fold ?? 0
+    property int side: Math.min(root.sideMax, root.last?.side ?? root.sideMax)
+    property int overflow: root.last?.overflow ?? 0
 
     ConfigLoader {
         id: config
@@ -68,6 +70,10 @@ Item {
     }
 
     function refit() {
+        // The compositor has not sized the bar yet. Assigning now would drop
+        // the bindings to the last plan.
+        if (!(root.barWidth > 0))
+            return;
         if (!root.middle || !root.leftSide || !root.rightSide || !root.rightContent || !root.rightRow) {
             root.fold = 0;
             root.side = root.sideMax;
@@ -90,6 +96,7 @@ Item {
             fold: root.fold,
             side: root.side
         }, Fit.HYSTERESIS);
+        Fit.last[root.barWidth] = next;
         root.fold = next.fold;
         root.side = next.side;
         root.overflow = next.overflow;

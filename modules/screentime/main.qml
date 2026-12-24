@@ -21,7 +21,7 @@ Scope {
     }
 
     ScreentimeLogic {
-        id: logic
+        id: accountant
         store: cfg.options
         storeReady: cfg.ready
     }
@@ -30,12 +30,21 @@ Scope {
     // accountant; lives here for the same single-instance reason.
     AgentMonitor {
         store: cfg.options
-        logic: logic
+        logic: accountant
     }
 
-    DetailsPanel {
-        id: panel
-        logic: logic
+    // Exists only while it is open: every number in it follows the accountant
+    // and would be worked out again on each focus change with nobody looking.
+    LazyLoader {
+        id: details
+        property string tab: "daily"
+        active: false
+        component: DetailsPanel {
+            logic: accountant
+            selectedTab: details.tab
+            onSelectedTabChanged: details.tab = selectedTab
+            onVisibleChanged: if (!visible) details.active = false
+        }
     }
 
     IpcHandler {
@@ -45,7 +54,7 @@ Scope {
             // Opened from the sidebar tile: drop the sidebar first so the two
             // focus grabs don't fight over who closes whom.
             GlobalStates.sidebarRightOpen = false
-            panel.toggle()
+            details.active = !details.active
         }
     }
 }

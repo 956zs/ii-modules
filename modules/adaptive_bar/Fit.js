@@ -22,6 +22,10 @@ var ELASTIC_MIN = 96
 // text width wobbles by a pixel or two cannot make tray icons flicker.
 var HYSTERESIS = 8
 
+// Last plan per bar width. The bar is destroyed while the screen is locked;
+// this library stays loaded, so the next bar can start from it.
+var last = {}
+
 function finite(value, fallback) {
     const n = Number(value);
     return Number.isFinite(n) ? n : fallback;

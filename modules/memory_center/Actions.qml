@@ -4,12 +4,13 @@ import Quickshell.Io
 /*
  * Privileged cleanup runner. pkexec first — the ii shell ships its own
  * polkit agent (modules/ii/polkit), so this raises the shell's auth dialog.
- * If pkexec fails for any reason other than the user dismissing the dialog
- * (exit 126), one fallback attempt goes through `sudo -A` (askpass). Both
- * failing surfaces the collected stderr inline; nothing retries silently.
+ * If pkexec could not run the script (exit 127), one fallback attempt goes
+ * through `sudo -A` (askpass). A script that ran and failed is not run again.
+ * Failures surface the collected stderr inline; nothing retries silently.
  *
- * After a successful run the meminfo sample is re-read and the honest delta
- * reported: for swap, how much left swap; for caches, how much MemFree grew.
+ * Each script first prints the value it is about to change. After a successful
+ * run the meminfo sample is re-read and the honest delta reported: for swap,
+ * how much left swap; for caches, how much MemFree grew.
  */
 Item {
     id: root
@@ -31,12 +32,65 @@ Item {
     property string pkexecStderr: ""
     property string sudoStderr: ""
 
+    // pkexec puts the command line into its password prompt, but only the first 38
+    // and the last 37 characters of a long one. With "/usr/bin/sh -c " in front, 23
+    // characters of a script's first line are left. So both ends of each script
+    // say what it does, without a line break at either end.
+
+    // Runs as root. `swapon -a` only knows fstab, so zram and swap turned on by
+    // hand would stay off: every device in /proc/swaps is turned back on by name.
+    // - The signals are ignored so that nothing stops the script half way.
+    // - Highest priority first: older kernels number negative priorities in the
+    //   order the devices are turned on.
+    // - /proc/swaps writes a space as \040. printf %b needs \0040 for that, or it
+    //   also takes a digit that follows.
+    // - zram-generator resets a zram device as soon as it is no longer swap. Only
+    //   its systemd unit can set it up again.
+    // - /proc/swaps does not show the discard option, fstab does.
+    readonly property string swapScript: `# Turn each swap device off, then on again
+trap '' HUP INT TERM PIPE
+set -f
+awk '/^SwapTotal:/ { t = $2 } /^SwapFree:/ { print t - $2 }' /proc/meminfo || exit 1
+path() { printf %b "$(printf %s "$1" | sed 's/[\\]/&0/g')"; }
+is_on() { cut -d ' ' -f 1 /proc/swaps | grep -qxF -- "$1"; }
+turn_on() {
+    dev=$(path "$1"); prio=$2
+    case $dev in
+    /dev/zram*)
+        systemctl start -- "$(systemd-escape -p --suffix=swap "$dev")" 2>/dev/null
+        is_on "$1" && return ;;
+    esac
+    set --
+    [ "$prio" -lt 0 ] || set -- -p "$prio"
+    discard=$(findmnt -sfno OPTIONS -S "$dev" | grep -o 'discard[^,]*')
+    [ -z "$discard" ] || set -- "$@" -o "$discard"
+    swapon "$@" -- "$dev"
+}
+failed=0
+swaps=$(tail -n +2 /proc/swaps | sort -k 5,5nr)
+set -- $swaps
+while [ $# -ge 5 ]; do
+    swapoff -- "$(path "$1")" || failed=1
+    shift 5
+done
+set -- $swaps
+while [ $# -ge 5 ]; do
+    is_on "$1" || turn_on "$1" "$5" || failed=1
+    shift 5
+done
+exit $failed
+# off, then on again with its priority`
+
+    readonly property string cacheScript: `# Drop all clean caches, print MemFree first
+awk '/^MemFree:/ { print $2 }' /proc/meminfo || exit 1
+sync;echo 3 >/proc/sys/vm/drop_caches`
+
     function trimSwap() {
-        run("swap", "swapoff -a && swapon -a")
+        run("swap", swapScript)
     }
 
     function dropCaches() {
-        run("cache", "sync; echo 3 > /proc/sys/vm/drop_caches")
+        run("cache", cacheScript)
     }
 
     function run(action, cmd) {
@@ -44,7 +98,6 @@ Item {
             return
         lastAction = action
         script = cmd
-        beforeVal = action === "swap" ? mem.swapUsedKb : mem.memFree
         errorText = ""
         pkexecStderr = ""
         sudoStderr = ""
@@ -57,6 +110,9 @@ Item {
     Process {
         id: pkexecProc
         command: ["pkexec", "sh", "-c", root.script]
+        stdout: StdioCollector {
+            onStreamFinished: root.beforeVal = parseInt(text)
+        }
         stderr: StdioCollector {
             onStreamFinished: root.pkexecStderr = text.trim()
         }
@@ -70,7 +126,7 @@ Item {
                 root.phase = "idle"
                 return
             }
-            if (!root.triedSudo) {
+            if (exitCode === 127 && !root.triedSudo) {
                 root.triedSudo = true
                 sudoProc.running = true
                 return
@@ -83,6 +139,9 @@ Item {
     Process {
         id: sudoProc
         command: ["sudo", "-A", "sh", "-c", root.script]
+        stdout: StdioCollector {
+            onStreamFinished: root.beforeVal = parseInt(text)
+        }
         stderr: StdioCollector {
             onStreamFinished: root.sudoStderr = text.trim()
         }

@@ -1,5 +1,32 @@
 # Issues
 
+## Module optimization leftovers (2026-12-24)
+
+The owner decided on three items (2026-12-24), all done:
+
+- ✅ network_traffic 1.9.1: WireGuard interfaces are not counted, whatever their name. They are recognised by
+  the interface type, because the traffic was counted again on the link that carries it.
+- ✅ animation_tuner 1.1.1: the preview rests after four rounds.
+- ✅ indicator_tools 3.4.8: the device buttons in the Bluetooth panel show their whole label.
+
+Known and left alone:
+
+- 🟢 P3 network_traffic: the "Boot" total drops when an interface goes away, for example a USB tether.
+- 🟢 P3 network_traffic: a settings file that is already broken when the shell starts is replaced by the
+  defaults after about 1 s.
+- 🟢 P3 network_traffic writes its totals and its per-app totals in two separate saves a minute.
+- 🟢 P3 osu_indicator: the pill keeps animating while a fullscreen window or the auto-hidden bar covers it.
+- 🟢 P3 discord_notifs builds its panel at shell start. A lazy panel also needs `tools/previews/tweak.mjs`.
+- 🟢 P3 ConfigLoader: a save by the shell in the few milliseconds in which another program has the file empty
+  or removed still wins over that edit. Programs that replace the file by rename are not affected.
+- 🟢 P3 network_traffic: an interface that is replaced by one of the same name and another type between two
+  ticks (2 s) keeps its old type until it goes away.
+- 🟢 P3 battery_trend: with `batteryName: auto`, a new day whose first sample comes before the battery path is
+  known gets no health entry.
+- 🟢 P3 androlink_status (unmerged branch): the shaking phone icon in its `bar.qml` also runs on a hidden bar
+  page while the phone rings. Gate it on `enabled` before the merge.
+- 🟢 P3 indicator_tools: rows of a Bluetooth device that just disconnected log TypeErrors while they go away.
+
 ## Store page follow-ups (2026-12-22)
 
 - 🟢 P3 Reopening the Settings window lands on its first page, not on Modules: the stock window takes
@@ -14,9 +41,9 @@
 
 ## idle_modes gate can end without a word (2026-12-22)
 
-- 🟢 P3 `idle-mode-gate.sh` writes its PID before it sets its signal handlers. Input in that moment ends
-  it without the log line and leaves the hold file, which the next gate replaces. It never suspends by
-  mistake. Set the handlers first in the next release of the module.
+- ✅ P3 fixed in 1.2.2: `idle-mode-gate.sh` wrote its PID before it set its signal handlers. Input in that
+  moment ended it without the log line and left the hold file. hypridle runs a copy of the script, so users
+  have to run the `install` line of the README again after the update.
 
 ## iimod left Tier B blocks behind on uninstall and upgrade (2026-12-22)
 
@@ -69,15 +96,16 @@
 - 🟢 P3 battery_trend: live analytics showed implausible drain rates
   ("30 d: 40.5 %/h") — likely short discharge windows plus chunky sysfs
   percent drops inflating dis/disSec aggregates. Data semantics, separate
-  from the fixed popup defect.
+  from the fixed popup defect. Since 1.4.1 charge lost during suspend no
+  longer counts as drain in use. That is only a part of it: most of the high
+  rates match the recorded power.
 - ✅ P3 network_traffic resolved in 1.8.0: per-app names now come from the
   full command line (ps args), so pktz comm truncation no longer shows.
 
 ## network_traffic per-app accounting (2026-11-10)
 
 - ✅ P1 resolved in 1.8.0: every backend baselined first-seen processes, so
-  short-lived processes and apps re-created after nethogs' 150 s idle drop
-  lost their first interval. Live trace: 0.63 MB of a 17.5 MB rx window
+  short-lived processes lost their first interval. Live trace: 0.63 MB of a 17.5 MB rx window
   credited before, 16.8 MB after. Whole-system totals were verified correct
   against vnstat (month and day match within the flush interval).
 - 🟡 P2 external: `pktz 0.1.0` fails on Linux 7.2 (`load vmlinux: parsing

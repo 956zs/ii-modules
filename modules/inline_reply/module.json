@@ -11,7 +11,7 @@
     "zh_TW": "直接在通知彈窗和側欄通知列表裡回覆訊息。這個模組會在 stock 通知伺服器開啟直接回覆，並在 App 提供回覆功能的通知（androlink、KDE Connect 等）加上回覆欄；Enter 送出，Esc 取消。只有 App 還能收到回覆時才會出現回覆欄，打字時彈窗不會自動消失，回覆內容不會寫進記錄。",
     "zh_CN": "直接在通知弹窗和侧栏通知列表里回复消息。这个模块会在 stock 通知服务器开启直接回复，并在应用提供回复功能的通知（androlink、KDE Connect 等）加上回复栏；Enter 发送，Esc 取消。只有应用还能收到回复时才会出现回复栏，打字时弹窗不会自动消失，回复内容不会写进日志。"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "authors": [
     "nlcat"
   ],
@@ -148,7 +148,7 @@
       "file": "modules/common/widgets/NotificationItem.qml",
       "op": "insert-before",
       "anchor": "                Item {",
-      "content": "                // inline_reply: reply field while the live notification offers one\n                InlineReply.ReplyField {\n                    Layout.fillWidth: true\n                    notif: root.notificationObject\n                    urgency: root.notificationObject.urgency\n                }\n\n"
+      "content": "                // inline_reply: reply field, created only while the live notification offers one\n                Loader {\n                    Layout.fillWidth: true\n                    active: root.notificationObject?.notification?.hasInlineReply === true\n                    visible: active\n                    sourceComponent: InlineReply.ReplyField {\n                        notif: root.notificationObject\n                        urgency: root.notificationObject.urgency\n                    }\n                }\n\n"
     },
     {
       "file": "modules/ii/notificationPopup/NotificationPopup.qml",

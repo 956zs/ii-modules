@@ -62,6 +62,10 @@ PopupWindow {
             settleTimer.restart()
             return
         }
+        // Layouts wait for a visible window; the height has to be final before the panel grows.
+        stackView.currentItem.ensurePolished()
+        settleTimer.stop()
+        root.settledPanelHeight = Math.max(1, root.targetPanelHeight)
         root.revealed = false
         root.visible = true
         Qt.callLater(() => root.revealed = true)
@@ -246,7 +250,7 @@ PopupWindow {
                 profiles: [],
                 send: null,
                 reconnect: null,
-                audioInput: null,
+                audioInputs: [],
                 manage: [],
                 more: [],
                 all: []
@@ -260,7 +264,8 @@ PopupWindow {
                 const label = root.normalLabel(entry.text)
                 if (label.startsWith("Turn Bluetooth Off") || label.startsWith("Turn Bluetooth On"))
                     result.power = entry
-                else if (label.startsWith("Make Discoverable") || label.startsWith("Make Undiscoverable"))
+                else if (label.startsWith("Make Discoverable") || label.startsWith("Make Undiscoverable")
+                        || label.startsWith("Discoverable"))
                     result.discoverable = entry
                 else if (label.startsWith("Disconnect "))
                     result.disconnects.push(entry)
@@ -271,7 +276,7 @@ PopupWindow {
                 else if (label.startsWith("Reconnect to"))
                     result.reconnect = entry
                 else if (label.startsWith("Audio and input profiles on "))
-                    result.audioInput = entry
+                    result.audioInputs.push(entry)
                 else if (/^(Devices|Adapters|Local Services)(?:…)?$/.test(label))
                     result.manage.push(entry)
                 else
@@ -318,9 +323,7 @@ PopupWindow {
                 result.push(grouped.send)
             if (grouped.reconnect)
                 result.push(grouped.reconnect)
-            if (grouped.audioInput)
-                result.push(grouped.audioInput)
-            return result
+            return result.concat(grouped.audioInputs)
         }
 
         readonly property var moreEntries: {
@@ -484,7 +487,7 @@ PopupWindow {
                     Loader {
                         active: deviceRow.modelData.profile !== null
                         visible: active
-                        Layout.preferredWidth: 126
+                        Layout.preferredWidth: Math.max(126, implicitWidth)
                         sourceComponent: AppletMenuEntry {
                             menuEntry: deviceRow.modelData.profile
                             semanticStyleId: "blueman"
@@ -497,7 +500,7 @@ PopupWindow {
                         }
                     }
                     AppletMenuEntry {
-                        Layout.preferredWidth: 126
+                        Layout.preferredWidth: Math.max(126, implicitWidth)
                         menuEntry: deviceRow.modelData.disconnect
                         semanticStyleId: "blueman"
                         presentation: "compact"
@@ -571,8 +574,8 @@ PopupWindow {
             colBackgroundHover: Appearance.colors.colSecondaryContainerHover
             colRipple: Appearance.colors.colSecondaryContainerActive
             releaseAction: () => stackView.push(morePageComponent.createObject(null, {
-                entries: panel.moreEntries,
-                fallbackMode: !panel.semanticReady
+                entries: Qt.binding(() => panel.moreEntries),
+                fallbackMode: Qt.binding(() => !panel.semanticReady)
             }))
 
             contentItem: RowLayout {
@@ -650,6 +653,11 @@ PopupWindow {
         required property QsMenuHandle handle
         required property string pageTitle
         property bool shown: false
+
+        // Blueman reuses the menu item of a device that left for the next one: only the text
+        // tells whose submenu this is. It is empty once the item is gone.
+        readonly property string entryText: handle?.text ?? ""
+        onEntryTextChanged: if (stackView.currentItem === subPage) stackView.pop()
 
         implicitWidth: root.panelWidth - 32
         spacing: 10

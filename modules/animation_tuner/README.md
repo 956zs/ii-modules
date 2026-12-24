@@ -8,6 +8,7 @@ stock values back when it is disabled or removed.
 
 Open **Settings > Modules > Installed > Animation Tuner**. A small desktop at the top plays every
 motion with the current values. Each choice applies to the running shell at once and can be undone.
+The desktop rests after four rounds, about 20 seconds. A new choice or the pointer on it plays it again.
 
 | Choice | Effect |
 |---|---|

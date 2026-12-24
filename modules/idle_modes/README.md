@@ -93,8 +93,9 @@ listener {
 
 請照上面的方式透過 Hyprland 重啟 hypridle，避免它跑在終端機的 process group 裡。
 
-裝好的 gate script 是複本：更新模塊後要再執行一次上面的 `install` 那一行，hypridle
-才會用到新版。
+裝好的 gate script 是複本，更新模塊不會換掉它。1.2.2 改了 gate script：更新到這個
+版本後，要再執行一次上面的 `install -Dm755` 那一行，hypridle 才會用到新版。以後每次
+更新模塊也要這樣做。
 
 ## 設定
 

@@ -103,18 +103,14 @@ function feedArgs(keys, depthHz, record, label) {
 }
 
 // Label for the feed's recording (the osu-state beatmap). While the overlay
-// is hidden it simply follows the beatmap, so a starting feed is labelled
-// right. While it is shown, a different beatmap is adopted (which restarts
-// the feed) only outside a play or at the moment a new play starts, never
-// in the middle of one.
-function nextFeedLabel(current, beatmap, osuState, shown, playJustStarted) {
+// is hidden it simply follows the beatmap, so a feed that starts with a play
+// is labelled right. While it is shown, a different beatmap is adopted (which
+// restarts the feed) only at the moment a new play starts: a restart for every
+// map looked at in song select would leave a recording without a play each time.
+function nextFeedLabel(current, beatmap, shown, playJustStarted) {
     var map = typeof beatmap === "string" ? beatmap.trim() : "";
     var now = typeof current === "string" ? current : "";
-    if (!shown || map === now)
-        return map;
-    if (osuState !== "playing" || playJustStarted === true)
-        return map;
-    return now;
+    return !shown || playJustStarted === true ? map : now;
 }
 
 function str(value) {

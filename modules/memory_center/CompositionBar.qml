@@ -18,6 +18,8 @@ Item {
     // [{ value, color }] painted left → right.
     property var segments: []
     property int gap: 2
+    // Off while nobody sees the bar: a running animation makes the shell render frames.
+    property bool animate: true
 
     readonly property real total: {
         let t = 0
@@ -60,6 +62,7 @@ Item {
                 color: seg.color
 
                 Behavior on width {
+                    enabled: root.animate
                     NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
                 }
             }

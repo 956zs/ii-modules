@@ -8,6 +8,7 @@
 // the elected owner instance writes defaults back. Modules that persist
 // runtime accounting from multiple surfaces need the owner-elected
 // intent-queue variant instead; see modules/network_traffic/ConfigLoader.qml.
+import QtQuick
 import Quickshell.Io
 import qs.modules.common
 
@@ -28,7 +29,15 @@ FileView {
     blockWrites: true
     atomicWrites: true
 
+    // A command such as `jq . new > file` empties the file, or removes it, before it writes
+    // it. Fill in the file once it is quiet, or the old values go over the edit.
+    property Timer fillIn: Timer {
+        interval: 100
+        onTriggered: root.writeAdapter()
+    }
+
     onFileChanged: {
+        fillIn.stop();
         root.materializing = true;
         reload();
     }
@@ -42,7 +51,7 @@ FileView {
             adapterItem.accent = "theme";
         root.materializing = false;
         if (root.owner)
-            writeAdapter();
+            fillIn.restart();
         root.ready = true;
     }
     onLoadFailed: error => {
@@ -50,7 +59,7 @@ FileView {
             return;
         root.materializing = false;
         if (root.owner)
-            writeAdapter();
+            fillIn.restart();
         root.ready = true;
     }
 

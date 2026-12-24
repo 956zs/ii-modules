@@ -34,8 +34,9 @@ Item {
     readonly property color baseColor: cap.pressed ? Qt.tint(Appearance.colors.colLayer2, Qt.rgba(cap.accent.r, cap.accent.g, cap.accent.b, 0.14)) : Appearance.colors.colLayer2
 
     // Smoothed travel; presses stay instant because they drive colours and
-    // the border, not this value.
-    property real shownFraction: cap.fraction
+    // the border, not this value. Style "off" draws no travel, so nothing
+    // may animate there.
+    property real shownFraction: cap.travelStyle === "off" ? 0 : cap.fraction
     Behavior on shownFraction {
         NumberAnimation {
             duration: 40

@@ -78,7 +78,7 @@ Scope {
         anchors.right: true
         margins {
             top: Appearance.sizes.barHeight
-            right: 8
+            right: Config.options.bar.vertical && Config.options.bar.bottom ? Appearance.sizes.verticalBarWidth : 8
         }
         implicitWidth: cfg.options.panelWidth + Appearance.sizes.elevationMargin * 2
         implicitHeight: Math.min(
@@ -213,6 +213,7 @@ Scope {
                                     color: Appearance.colors.colLayer2
                                     clip: true
                                     Image {
+                                        id: avatar
                                         anchors.fill: parent
                                         visible: row.modelData.image !== "" && status === Image.Ready
                                         source: row.modelData.image
@@ -221,6 +222,7 @@ Scope {
                                     }
                                     MaterialSymbol {
                                         anchors.centerIn: parent
+                                        visible: avatar.status !== Image.Ready
                                         text: row.modelData.kind === "dm" ? "person" : row.modelData.kind === "server" ? "tag" : "campaign"
                                         iconSize: Appearance.font.pixelSize.large
                                         color: Appearance.colors.colSubtext
