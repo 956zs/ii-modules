@@ -396,6 +396,64 @@ Item {
     property var connCum: ({})
     property real lastBatchTime: 0
 
+    // nethogs only grows (see nethogsOutgrown) and knows only the interfaces
+    // and addresses it started with, so a fresh one takes over from time to time.
+    property int nethogsLines: 0
+    property int nethogsSnapshots: 0
+    property real nethogsStartedAt: 0
+    property bool nethogsRenewing: false
+    property string addressTables: ""
+    property var knownAddresses: []
+
+    // Without preload, text() reads right here instead of waking a worker thread
+    // and waiting for it.
+    FileView { id: ipv4File; path: "/proc/net/fib_trie"; preload: false; blockAllReads: true; printErrors: false }
+    FileView { id: ipv6File; path: "/proc/net/if_inet6"; preload: false; blockAllReads: true; printErrors: false }
+    FileView {
+        id: nethogsStatus
+        path: nethogs.processId ? `/proc/${nethogs.processId}/status` : ""
+        preload: false
+        blockAllReads: true
+        printErrors: false
+    }
+
+    // True when an address is new since the last call. A lost one is only
+    // forgotten: the running nethogs still covers the rest.
+    function addressAppeared() {
+        ipv4File.reload()
+        ipv6File.reload()
+        const ipv4 = ipv4File.text()
+        const ipv6 = ipv6File.text()
+        if (ipv4 + ipv6 === root.addressTables) return false
+        root.addressTables = ipv4 + ipv6
+        const now = AppTrafficLogic.localAddresses(ipv4, ipv6)
+        const appeared = now.some(address => !root.knownAddresses.includes(address))
+        root.knownAddresses = now
+        return appeared
+    }
+
+    function nethogsOutgrown(lines) {
+        return AppTrafficLogic.nethogsOutgrown(Date.now() - root.nethogsStartedAt, lines, () => {
+            nethogsStatus.reload()
+            return nethogsStatus.text()
+        })
+    }
+
+    // The rows of a snapshot follow its header at once: count them, then swap.
+    Timer {
+        id: nethogsRenewal
+        interval: 150
+        onTriggered: {
+            if (!root.active || root.source !== "nethogs" || !nethogs.running
+                    || root.nethogsStopping) return
+            root.commitNethogsRows()
+            root.finalizePendingAccounting()
+            root.nethogsRenewing = true
+            root.nethogsStopping = true
+            nethogs.running = false
+        }
+    }
+
     // If nethogs produced nothing usable in time (missing caps, pcap refused),
     // fall back. Its "cannot open netlink/pcap" chatter goes to stderr, so
     // silence on stdout is the reliable signal.
@@ -411,13 +469,21 @@ Item {
 
     function startNethogs() {
         if (!root.active || root.pktzStopping || pktz.running
-                || root.nethogsStopping || root.ssStopping)
+                || nethogs.running || root.nethogsStopping || root.ssStopping)
             return
         root.source = "starting"
+        root.lastBatchTime = 0
+        root.runNethogs()
+    }
+
+    function runNethogs() {
         root.nethogsBatch = []
+        root.nethogsLines = 0
+        root.nethogsSnapshots = 0
         root.nethogsSawSnapshot = false
         root.lastCum = {}
-        root.lastBatchTime = 0
+        root.nethogsStartedAt = Date.now()
+        root.addressAppeared()
         nethogs.running = true
         startupTimeout.restart()
     }
@@ -432,6 +498,7 @@ Item {
         stdout: SplitParser {
             onRead: data => {
                 if (!root.active || root.nethogsStopping || root.source === "ss") return;
+                root.nethogsLines++
                 const parsed = AppTrafficLogic.parseNethogsLine(data)
                 if (!parsed) return
                 if (parsed.refresh) {
@@ -444,10 +511,14 @@ Item {
         onExited: (exitCode, exitStatus) => {
             const requestedStop = root.nethogsStopping
             root.nethogsStopping = false
+            const renewing = root.nethogsRenewing
+            root.nethogsRenewing = false
             startupTimeout.stop()
             if (!root.active)
                 return
-            if (root.fallbackPending) {
+            if (renewing && root.source === "nethogs") {
+                root.runNethogs()
+            } else if (root.fallbackPending) {
                 root.fallbackPending = false
                 root.startSsFallback()
             } else if (requestedStop && root.source === "starting" && !root.ssStopping) {
@@ -461,6 +532,17 @@ Item {
     function commitNethogsBatch() {
         if (!root.active || root.source === "ss")
             return
+        const lines = root.nethogsLines
+        root.nethogsLines = 0
+        root.commitNethogsRows()
+        // Every read costs a wakeup, and a new network brings its addresses over
+        // a few seconds: a look at every third snapshot is soon enough.
+        if (++root.nethogsSnapshots % 3 === 0
+                && (root.addressAppeared() || root.nethogsOutgrown(lines)))
+            nethogsRenewal.restart()
+    }
+
+    function commitNethogsRows() {
         const batch = root.nethogsBatch
         root.nethogsBatch = []
         if (!root.nethogsSawSnapshot) {
@@ -521,7 +603,16 @@ Item {
         id: ssTimer
         interval: root.updateInterval
         repeat: true
-        onTriggered: if (!ssProc.running) ssProc.running = true
+        onTriggered: {
+            if (ssProc.running) return
+            // nethogs may have failed only because no network was up.
+            if (root.addressAppeared()) {
+                ssTimer.stop()
+                root.startNethogs()
+            } else {
+                ssProc.running = true
+            }
+        }
     }
 
     Process {
