@@ -1,3 +1,31 @@
+## 2026-12-24 module optimization
+
+The owner asked to optimize every module. Branch `perf/module-optimization` from `origin/main` (worktree
+`../ii-modules-wt-perf`). Not pushed, released or installed; that waits for the owner.
+
+- ✅ Every module audited, each finding reproduced by a second agent, fixed, and reviewed by a third. The last
+  review found two defects, both fixed: a WireGuard interface that came back as another type, and preview
+  motions that played inside a closed panel.
+- ✅ Whole shell with all modules, old and new at the same time, median of 3 runs of 62 s (share of one core):
+  own CPU 1.26 % → 1.13 %, child processes 2.15 % → 0.35 %, wakeups 137 → 99 a second, frames 5.6 → 3.1 a
+  second. The machine was rendering something else at load 40, so only the comparison counts.
+- ✅ While osu! is played with its module on another bar page: own CPU 10.95 % → 1.35 %, frames
+  54 → 4 a second (one run).
+- ✅ Animation Tuner preview: 4.76 % → 0.16 % once it rests.
+- ✅ Defects fixed on the way, the worst first: Compact swap left zram off until the next boot; most AI time was
+  not counted; edits of a settings file were overwritten with the old values; battery samples were one late.
+- ✅ Three decisions of the owner: see `plans/ISSUES.md`.
+- ✅ Versions: network_traffic 1.9.1, memory_center 1.3.1, screentime 1.7.1, battery_trend 1.4.1, aula_keys
+  1.4.1, osu_indicator 1.1.1, adaptive_bar 1.1.1, animation_tuner 1.1.1, indicator_tools 3.4.8,
+  discord_notifs 1.0.4, inline_reply 1.0.1, idle_modes 1.2.2, clock_popup_slim 3.1.1. activewindow_fix is
+  unchanged.
+- ✅ 405 module, 195 Rust, 62 site and 23 library tests; `iimod validate`, `check` and `i18n check` for all.
+- ⏳ After the install: run the `install` line of the idle_modes README again (hypridle runs a copy of the gate
+  script); press Compact swap once and compare `/proc/swaps`; send one inline reply and right-click its field.
+- ⏳ `androlink_status` and `discord_presence` need the new `lib/ConfigLoader.template.qml` before their merge.
+- The "Boot" total of network_traffic gets smaller, because WireGuard is left out. Saved Today and This month
+  totals are not corrected.
+
 ## 2026-12-22 Installed page and settings pages
 
 The owner sent a screenshot of the Installed page with Animation Tuner open: not intuitive. Branch
