@@ -62,20 +62,26 @@ async function runStage(root = {}) {
     return found[1]
   }
   Object.assign(root, {
-    drawn: true, step: 0, pressed: false, played: 0, asked: 0,
-    order: ['scroll'], motions: { scroll: { durationMs: 400 } }, steps: { scroll: () => root.played++ },
+    drawn: true, step: 0, stepsLeft: 36, playSteps: 36, pressed: false, played: 0, asked: 0,
+    order: ['scroll'], motions: { scroll: { durationMs: 400 }, clickBounce: { durationMs: 400 } },
+    steps: { scroll: () => root.played++, clickBounce: () => root.pressed = !root.pressed },
     Window: { window: { update: () => root.asked++ } },
   })
   const clock = { running: true, restart() { this.running = true } }
   const context = vm.createContext({ root, clock })
   const run = code => vm.runInContext(code, context)
-  root.advance = run(`(${part(/\n    (function advance\(\) {[\s\S]*?\n    })/)})`)
+  for (const name of ['advance', 'replay'])
+    root[name] = run(`(${part(new RegExp(`\\n    (function ${name}\\(\\) {[\\s\\S]*?\\n    })`))})`)
+  Object.defineProperty(root, 'resting', { get: run(`(() => ${part(/readonly property bool resting: (.*)/)})`) })
   const tick = part(/\n        onTriggered: (.*)/)
   return {
     root, clock,
     seen: run(`(() => ${part(/readonly property bool seen: ({[\s\S]*?\n    })/)})`),
     tick: () => { clock.running = false; run(tick) },
     frame: run(`(${part(/target: root\.Window\.window\s+enabled: !root\.drawn\s+(function onFrameSwapped\(\) {[\s\S]*?\n        })/)})`),
+    hover: run(`(hovered => { ${part(/onHoveredChanged: (.*)/)} })`),
+    change: run(`(() => { ${part(/\n    onMotionsChanged: (if [\s\S]*?\n    })/)} })`),
+    appear: run(`(() => { ${part(/\n    onSeenChanged: (.*)/)} })`),
     choose: run(`(() => ${part(/\n    onOnlyChanged: ({[\s\S]*?\n    })/)})`),
   }
 }
@@ -128,6 +134,42 @@ test('the stage waits for a step to be drawn before it plays the next', async ()
   root.seen = false
   frame()
   assert.deepEqual([root.drawn, clock.running], [true, false], 'scrolled away in the meantime')
+})
+
+test('the stage rests after four rounds and plays again when there is something to see', async () => {
+  const order = ['scroll', 'clickBounce', 'clickBounce', 'scroll', 'scroll', 'scroll', 'scroll', 'scroll', 'scroll']
+  const { root, clock, tick, frame, hover, change, appear, choose } = await runStage({ seen: true })
+  root.order = order
+  const play = () => {
+    let steps = 0
+    for (; clock.running && steps < 100; steps++) { tick(); frame() }
+    return steps
+  }
+  assert.equal(play(), 36)
+  assert.deepEqual([root.resting, root.step, root.pressed], [true, 0, false])
+
+  hover(false)
+  assert.equal(clock.running, false, 'the pointer left')
+  for (const [why, start] of Object.entries({ hover: () => hover(true), change, choose })) {
+    start()
+    assert.equal(clock.running, true, why)
+    assert.equal(play(), 36, why)
+  }
+  // A change in the middle of a round: play the round to its end.
+  hover(true)
+  tick(); frame(); tick(); frame()
+  assert.equal(root.pressed, true)
+  change()
+  assert.equal(play(), 36 + 7)
+  assert.deepEqual([root.step, root.pressed], [0, false])
+
+  // Scrolled back into view: the clock starts by itself, with all its rounds.
+  appear()
+  assert.equal(root.stepsLeft, 36)
+  root.stepsLeft = 0
+  root.seen = false
+  hover(true)
+  assert.equal(clock.running, false, 'nothing plays out of view')
 })
 
 test('the curve can be changed by pointer, keyboard and numbers', async () => {
