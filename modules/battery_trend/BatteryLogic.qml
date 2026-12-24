@@ -58,7 +58,7 @@ Item {
     // 0 = discharging, 1 = charging, 2 = idle on AC (full / not charging)
     readonly property int chargeClass: {
         const s = dev?.state
-        if (s === UPowerDeviceState.Charging || s === UPowerDeviceState.PendingCharge)
+        if (s === UPowerDeviceState.Charging)
             return 1
         if (s === UPowerDeviceState.Discharging || s === UPowerDeviceState.PendingDischarge
                 || s === UPowerDeviceState.Empty)
@@ -66,6 +66,7 @@ Item {
         return 2
     }
     readonly property bool charging: chargeClass === 1
+    readonly property bool full: dev?.state === UPowerDeviceState.FullyCharged
 
     // sysfs charge level is finer than UPower's (often whole-percent) value;
     // the regression needs the resolution.
@@ -165,17 +166,87 @@ Item {
     onBatteryNameChanged: if (histReady) { family = 0; powerSource = 0; resolveBat() }
 
     function readNum(fv) {
-        // `missing` short-circuits files this battery does not expose (each
-        // reload of an absent path logs a warning; once is enough).
         if (!fv.path || fv.path === "" || fv.missing)
             return -1
-        fv.reload()
         const n = parseInt(fv.text())
         return isNaN(n) ? -1 : n
     }
 
-    // Refreshes the live properties and returns this instant's precise
-    // percentage (or -1 when sysfs is unavailable).
+    // reload() is asynchronous and text() keeps the old content until the read
+    // ends, so the numbers are taken when the last file has been read.
+    readonly property var sysFiles: [fvEnergyNow, fvEnergyFull, fvEnergyFullDesign,
+        fvChargeNow, fvChargeFull, fvChargeFullDesign,
+        fvPowerNow, fvCurrentNow, fvVoltageNow, fvCycleCount]
+    property int pendingReads: 0
+    property bool samplePending: false
+
+    // A new path cancels the reads that were counted.
+    onBatDirChanged: pendingReads = 0
+
+    function refresh(sample) {
+        if (sample)
+            root.samplePending = true
+        if (root.pendingReads > 0)
+            return
+        // `missing` skips files this battery does not expose.
+        const files = root.sysFiles.filter(f => f.path !== "" && !f.missing)
+        // One more than the files, so it also ends when there is no sysfs battery.
+        root.pendingReads = files.length + 1
+        files.forEach(f => f.reload())
+        readEnded()
+    }
+
+    function readEnded() {
+        if (root.pendingReads === 0 || --root.pendingReads > 0)
+            return
+        if (root.samplePending) {
+            root.samplePending = false
+            sampleNow()
+        } else if (root.sampling || root.fastPoll) {
+            readInstant()
+            root.estSec = computeEstimate(Math.floor(Date.now() / 1000))
+        }
+    }
+
+    // A reader has fresh numbers only while its popup is open; closed, the bar
+    // shows UPower's. Health and the estimate decide which rows the popup has,
+    // so they are set before its first frame instead of after the first read.
+    onFastPollChanged: {
+        if (root.sampling)
+            return
+        root.pctSys = -1
+        root.smoothW = 0
+        if (root.fastPoll) {
+            readHealth()
+            root.estSec = computeEstimate(Math.floor(Date.now() / 1000))
+        }
+    }
+
+    // Charging power and battery draw must not run into one average.
+    onChargeClassChanged: smoothW = 0
+
+    // Returns the full capacity (or -1).
+    function readHealth() {
+        let full = -1
+        let design = -1
+        if (root.family !== 2) {
+            full = readNum(fvEnergyFull)
+            design = readNum(fvEnergyFullDesign)
+        }
+        if (root.family !== 1 && full < 0) {
+            full = readNum(fvChargeFull)
+            design = readNum(fvChargeFullDesign)
+        }
+        if (full > 0 && design > 0)
+            root.healthPct = full / design * 100
+        const cyc = readNum(fvCycleCount)
+        if (cyc > 0)
+            root.cycles = cyc
+        return full
+    }
+
+    // Takes the live properties from the files read last and returns the
+    // precise percentage (or -1 when sysfs is unavailable).
     function readInstant() {
         if (root.batDir === "")
             return -1
@@ -188,15 +259,7 @@ Item {
             now = readNum(fvChargeNow)
             if (now >= 0) root.family = 2
         }
-        let full = -1
-        let design = -1
-        if (root.family === 1) {
-            full = readNum(fvEnergyFull)
-            design = readNum(fvEnergyFullDesign)
-        } else if (root.family === 2) {
-            full = readNum(fvChargeFull)
-            design = readNum(fvChargeFullDesign)
-        }
+        const full = readHealth()
         let w = -1
         if (root.powerSource !== 2) {
             const p = readNum(fvPowerNow)
@@ -215,11 +278,6 @@ Item {
         }
         if (w >= 0)
             root.smoothW = root.smoothW <= 0 ? w : 0.3 * w + 0.7 * root.smoothW
-        if (full > 0 && design > 0)
-            root.healthPct = full / design * 100
-        const cyc = readNum(fvCycleCount)
-        if (cyc > 0)
-            root.cycles = cyc
         if (now >= 0 && full > 0) {
             root.pctSys = Math.min(100, now / full * 100)
             return root.pctSys
@@ -234,10 +292,9 @@ Item {
             return
         const t = Math.floor(Date.now() / 1000)
         let p = readInstant()
-        // FileView.reload() is asynchronous. A transient sysfs read miss must
-        // not alternate the precise value with UPower's rounded percentage;
-        // retain the last coherent sysfs sample and only use UPower before the
-        // first successful sysfs read.
+        // A transient sysfs read miss must not alternate the precise value with
+        // UPower's rounded percentage; retain the last coherent sysfs sample
+        // and only use UPower before the first successful sysfs read.
         if (p < 0 && root.pctSys >= 0)
             p = root.pctSys
         if (p < 0 && root.available)
@@ -246,7 +303,8 @@ Item {
             return
         const w = root.smoothW > 0 ? root.smoothW : Math.abs(root.upowerW)
         appendSample(t, p, w, root.chargeClass)
-        root.estSec = computeEstimate(t)
+        if (root.fastPoll)
+            root.estSec = computeEstimate(t)
     }
 
     function appendSample(t, p, w, c) {
@@ -269,7 +327,8 @@ Item {
             flush()
             root.flushNow = false
         }
-        updateViews()
+        if (root.fastPoll)
+            updateViews()
     }
 
     function newAcc(t) {
@@ -593,7 +652,7 @@ Item {
         running: root.sampling && root.histReady
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.sampleNow()
+        onTriggered: root.refresh(true)
     }
 
     // Plug/unplug and state flips produce an immediate sample so session
@@ -602,7 +661,7 @@ Item {
         target: root.dev
         function onStateChanged() {
             if (root.sampling && root.histReady)
-                root.sampleNow()
+                root.refresh(true)
         }
     }
 
@@ -612,19 +671,16 @@ Item {
         running: root.fastPoll
         repeat: true
         triggeredOnStart: true
-        onTriggered: {
-            root.readInstant()
-            root.estSec = root.computeEstimate(Math.floor(Date.now() / 1000))
-        }
+        onTriggered: root.refresh(false)
     }
 
-    // Flush at most once a minute: every adapter assignment is a config file
-    // write.
+    // Flush at most once a minute, with the next sample: every adapter
+    // assignment is a config file write.
     Timer {
         interval: 60000
         running: root.sampling && root.histReady
         repeat: true
-        onTriggered: if (root.dirty) root.flush()
+        onTriggered: root.flushNow = true
     }
 
     Component.onDestruction: if (root.dirty) root.flush()
@@ -646,10 +702,14 @@ Item {
         printErrors: false
         property bool missing: false
         onPathChanged: missing = false
-        onLoaded: missing = false
+        onLoaded: {
+            missing = false
+            root.readEnded()
+        }
         onLoadFailed: error => {
             if (error == FileViewError.FileNotFound)
                 missing = true
+            root.readEnded()
         }
     }
 

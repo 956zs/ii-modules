@@ -30,7 +30,8 @@ StyledPopup {
         if (!root.logic.available) return Translation.tr("No battery")
         if (root.logic.charging) return Translation.tr("Charging")
         if (root.logic.chargeClass === 0) return Translation.tr("On battery")
-        return Translation.tr("Full · on AC")
+        if (root.logic.full) return Translation.tr("Full · on AC")
+        return Translation.tr("On AC · not charging")
     }
 
     ColumnLayout {
