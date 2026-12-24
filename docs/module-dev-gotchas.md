@@ -36,9 +36,20 @@ protocol cannot check for you.
 - Never declare `property var` inside a `JsonAdapter`/`JsonObject`:
   Quickshell's deserializer segfaults writing a JSON object into it.
   Represent maps as a JSON string property and `JSON.parse` at the reader.
-- `StyledPopup` content loads lazily on first hover, so QML errors inside it
-  never appear at module load. Always hover-open every popup once after
-  editing its content.
+- Only the window of a `StyledPopup` waits for the first hover. Its content
+  exists from the moment the bar loads, so bindings, timers and animations in
+  it run while the popup is closed. Gate them on the popup's `active`: one
+  hidden `Behavior` on a live value kept the whole shell drawing. Layout and
+  paint do wait, so still hover-open every popup once after editing it.
+- `FileView.reload()` is asynchronous: `text()` right after it still returns
+  the old content, one sample late. For small files in `/proc` and `/sys` set
+  `preload: false` and `blockAllReads: true`, or read in `onLoaded`.
+- `ScriptModel` with `objectProp` keeps the old `modelData` of an entry that
+  moves up. Put only the key in the model and look the rest up by key.
+- `onFooChanged` runs before other bindings on `foo` have followed, so there they
+  still have their last value. Compute from `foo` itself in the handler.
+- `const [a, , b] = list` gives garbage instead of `undefined` in QML when the
+  list is too short; Node does not. Read the fields by index.
 - Quickshell 0.2.1 emits `runningChanged` but no `exited` on
   `QProcess::FailedToStart`. A fallback chain that waits for `exited` hangs;
   guard with a zero-delay check on the failed-to-start path (see
@@ -51,7 +62,9 @@ protocol cannot check for you.
   QML terms but has `opacity: 0` and `enabled: false` on its page row, and
   once its fade-out ends the row is translated out of the bar window. Do
   not key behaviour on `visible` to detect "my page is shown"; hover and
-  click simply do not arrive while the page is away. The slot reserves the
+  click simply do not arrive while the page is away. For the same reason gate
+  `running` of endless animations on `enabled`; on `visible` they draw at the
+  full frame rate on a page nobody sees. The slot reserves the
   width of the widest page, so a module that grows on page 2 widens the slot
   on page 1 as well.
 - `enabled: false` does not stop hover in Qt 6: hover is delivered by
