@@ -20,7 +20,6 @@ Tier A bar 流量計，不修改 stock QML。提供即時上下行速率、DNS p
 彈窗開啟期間：
 
 - 每 3 秒測量一次 ping。
-- 每 5 秒呼叫 stock `Network.update()`，更新連線類型與 Wi-Fi 訊號圖示。
 - `pingHost: auto` 優先使用主機設定的公網 DNS，並跳過 loopback stub 與
   Tailscale magic DNS。
 
@@ -44,13 +43,20 @@ Tier A bar 流量計，不修改 stock QML。提供即時上下行速率、DNS p
 |---:|---|---|---|---|
 | 1 | `pktz --log` | eBPF 估算 | TCP payload；UDP RX 與 IPv6 UDP TX 視 upstream probes 而定 | Binary 存在且 eBPF probes、權限可用 |
 | 2 | `nethogs -t -C -v 2` | pcap | TCP/UDP；特定 synthetic unknown rows 另列 | `pktz` 無法啟動或退出 |
-| 3 | `ss -tinpH` | 僅 TCP | 仍存在的 kernel TCP sockets | `nethogs` 啟動失敗、退出或逾時無可用 snapshot |
+| 3 | `ss -tinpH` | 僅 TCP | 仍存在的 kernel TCP sockets | `nethogs` 啟動失敗、退出或逾時無可用 snapshot；出現新的本機位址或子網路時再試一次 `nethogs` |
 | 4 | unavailable | 無 | Per-app 區塊無新資料 | `ss` 非零退出 |
 
 模塊依序在 `$PATH`、`$HOME/go/bin/pktz`、`$HOME/.local/bin/pktz` 尋找
 `pktz`，以涵蓋未繼承互動 shell `PATH` 的 Quickshell session。本文描述的 NDJSON、
 probe coverage 與 log-tick 行為以 `pktz 0.1.0` 實測為準；其他版本屬 best-effort。
 切換 backend 只重建記憶體中的 baseline，不會清空既有 `appAcctState`。
+
+`nethogs` 只認得啟動時的介面與位址，也不會釋放看過的 process、連線與 UDP 封包。
+模塊每三次取樣（預設 6 秒）檢查一次，遇到下列任一情況時換上新的 `nethogs`，每次交接約有
+0.3 秒的流量不入帳：
+
+- 出現新的本機位址或子網路，例如換了 Wi-Fi、接上 VPN，或介面重新啟用。
+- 已執行滿 60 秒，且單次輸出超過 200 行或記憶體超過 128 MiB。
 
 ### 一次性權限設定
 
@@ -120,7 +126,8 @@ iimod install modules/network_traffic/
 計算速率與今日／本月累計。counter 縮小視為重開機或資料來源重置；該段差值不猜測。
 
 預設排除 loopback、容器與隧道介面，以免 VPN 流量同時出現在實體介面與 tunnel。
-使用者可用 `excludeRegex` 調整範圍。
+使用者可用 `excludeRegex` 調整範圍。WireGuard 介面可以取任何名稱，所以依核心回報的
+介面類型判斷，一律不計入；它的流量已經算在承載它的實體介面上。
 
 ### Per-app 統計
 
@@ -132,7 +139,7 @@ frame 才視為封口並提交；EOF、主動停止或 ownership handoff 會捨�
 
 | Backend | Counter 語義 | 首次出現 | Counter 縮小 |
 |---|---|---|---|
-| `nethogs` | 每個 process 在 nethogs 開始追蹤時從 0 起算；連線關閉後 bytes 仍保留；閒置 150 秒的 process 會被移除，之後再出現時從 0 重建 | 全額入帳 | 視為重建，新值全額入帳 |
+| `nethogs` | 每個 process 在 nethogs 開始追蹤時從 0 起算；連線關閉或 process 結束後 bytes 仍保留 | 全額入帳 | 視為重建，新值全額入帳 |
 | `pktz` | 每個 PID 一個 kernel counter，pktz 載入時從 0 起算，PID 存活期間持續累加 | 全額入帳；PID baseline 在 pktz 執行期間保留，漏掉幾個 frame 後回來只計差值 | 視為 LRU 淘汰後重建，新值全額入帳 |
 | `ss` | 每個 TCP socket 自建立起累計 | 第一次輪詢只建 baseline（socket 可能早於監控）；之後新出現的 socket 全額入帳 | 視為新 socket，新值全額入帳 |
 
@@ -200,6 +207,11 @@ bar slot 會在每個螢幕建立 UI，但只有 `Quickshell.screens[0]` 的 pri
 reader；設定變更透過 argv-safe `qs ipc call` 傳給 primary，經 key、type、range
 allowlist 驗證後，與 accounting 在同一 process 串行寫入。
 
+設定檔被其他程式修改時，primary 會等檔案靜止 100 毫秒才讀取；這段期間的設定與累計
+變更會套用在新內容上。空白或無法解析的檔案不會被當成空設定：約 1 秒後仍無法讀取，
+primary 就寫回最後一次讀到的內容。若 shell 啟動時檔案就已空白或無法解析，沒有先前內容
+可還原，約 1 秒後會寫入預設值。
+
 ### 統計範圍遷移
 
 schema 1 會把任何舊版未標記或 schema 0 的 `boot` 選擇遷移成 `today`；舊格式沒有
@@ -225,9 +237,9 @@ schema 1 會把任何舊版未標記或 schema 0 的 `boot` 選擇遷移成 `tod
 ## 限制
 
 - Per-app collector 只統計 shell 運行期間；開機到 shell 啟動前，以及 shell 停止期間
-  不入帳。全系統 `/proc/net/dev` 統計會在目前 counters 不小於持久化 sample 時補上
-  shell 停止期間的 delta，但沒有保存 boot ID 或 sample timestamp：重開機後 counters
-  已超過舊 sample 時可能誤判為連續，跨日／跨月 gap 也會全數記在重啟當下週期。
+  不入帳。全系統 `/proc/net/dev` 統計會在目前 counters 不小於上次存下的值時補上
+  shell 停止期間的 delta，但沒有保存 boot ID 或存檔時間：重開機後 counters
+  已超過舊值時可能誤判為連續，跨日／跨月 gap 也會全數記在重啟當下週期。
 - `pktz` 計算 process socket payload，不含 headers 與 TCP 線路重傳，因此不應與
   `/proc/net/dev` 逐 byte 相等。
 - 排除端點扣除是 best-effort：`pktz` conn record 對部分流量（尤其短命或未覆蓋的
@@ -296,3 +308,5 @@ iimod validate modules/network_traffic/
 iimod suggest modules/network_traffic/
 iimod check modules/network_traffic/
 ```
+
+`runtime.test.mjs` 在沒有畫面的私有 Quickshell 中執行模塊的 QML；找不到 `qs` 時會略過。
