@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { copyFile, mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 
@@ -176,7 +180,6 @@ test('vendored OsuStateLogic.js matches osu_indicator apart from its header', as
 })
 
 test('the fake feeder speaks the contract', async () => {
-  const { spawn } = await import('node:child_process')
   const child = spawn('bash', [new URL('./feeder.sh', import.meta.url).pathname, 'feed', '--keys', 'KeyD,KeyF', '--depth-hz', '60'],
     { env: { ...process.env, FEEDER_KPS: '40' } })
   let out = ''
@@ -197,6 +200,42 @@ test('the fake feeder speaks the contract', async () => {
   const stats = L.newStats()
   for (const e of presses) L.recordPress(stats, e.key, e.t, 0)
   assert.equal(stats.total, presses.length)
+})
+
+// Resolves to whether the process and everything that holds its stdout ended in time.
+const closes = (child, ms) => Promise.race([
+  once(child, 'close').then(() => true),
+  new Promise(resolve => setTimeout(resolve, ms, false).unref())
+])
+
+for (const [mode, hold, install] of [['animated', '', symlink], ['held', 'KeyZ:1.70:press', copyFile]]) {
+  test(`the ${mode} fake feeder ends with its parent`, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'aula-feeder-'))
+    t.after(() => rm(dir, { recursive: true }))
+    const fake = join(dir, 'aulactl')
+    await install(new URL('./feeder.sh', import.meta.url).pathname, fake)
+    const parent = spawn('bash', ['-c', '"$0" feed --keys KeyZ,KeyX & echo $!; wait', fake],
+      { env: { ...process.env, FEEDER_HOLD: hold }, stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    parent.stdout.on('data', chunk => { out += chunk })
+    while (!out.includes('"press"')) await once(parent.stdout, 'data')
+    assert.equal(await closes(parent, 1500), false, 'runs while its parent lives')
+    parent.kill('SIGKILL')
+    const ended = await closes(parent, 3000)
+    if (!ended) process.kill(parseInt(out), 'SIGTERM')
+    assert.ok(ended)
+  })
+}
+
+test('the fake feeder ends when nobody reads it', async () => {
+  // With SIGPIPE ignored only the failed write tells.
+  const child = spawn('bash', ['-c', 'trap "" PIPE; exec "$0" feed', new URL('./feeder.sh', import.meta.url).pathname],
+    { stdio: ['ignore', 'pipe', 'ignore'] })
+  await once(child.stdout, 'data')
+  child.stdout.destroy()
+  const ended = await closes(child, 5000)
+  if (!ended) child.kill('SIGTERM')
+  assert.ok(ended)
 })
 
 test('keycap colours: gradient, luminance and legend contrast', () => {
@@ -365,19 +404,206 @@ test('feedArgs adds --record and a safe --label', () => {
   assert.deepEqual(plain(L.feedArgs(['KeyZ'], 0, true, '--record /tmp')), ['feed', '--keys', 'KeyZ', '--record', '--label=--record /tmp'])
 })
 
-test('nextFeedLabel only switches beatmaps outside a play or as one starts', () => {
+test('nextFeedLabel only switches beatmaps while hidden or as a play starts', () => {
   // Hidden: follow the beatmap (including null -> "").
-  assert.equal(L.nextFeedLabel('old', 'new', 'menu', false, false), 'new')
-  assert.equal(L.nextFeedLabel('old', null, 'off', false, false), '')
-  assert.equal(L.nextFeedLabel('old', '  new  ', 'menu', false, false), 'new')
+  assert.equal(L.nextFeedLabel('old', 'new', false, false), 'new')
+  assert.equal(L.nextFeedLabel('old', null, false, false), '')
+  assert.equal(L.nextFeedLabel('old', '  new  ', false, false), 'new')
   // Shown, same map: unchanged.
-  assert.equal(L.nextFeedLabel('map', 'map', 'playing', true, true), 'map')
-  // Shown, next map picked in the menu or on results: switch now.
-  assert.equal(L.nextFeedLabel('a', 'b', 'menu', true, false), 'b')
-  assert.equal(L.nextFeedLabel('a', 'b', 'cooldown', true, false), 'b')
+  assert.equal(L.nextFeedLabel('map', 'map', true, true), 'map')
+  // Shown, other maps picked in song select or on results, or the game closed.
+  assert.equal(L.nextFeedLabel('a', 'b', true, false), 'a')
+  assert.equal(L.nextFeedLabel('a', '', true, false), 'a')
+  assert.equal(L.nextFeedLabel(undefined, 'b', true, false), '')
   // Shown, a new play starts with another map: switch at the start.
-  assert.equal(L.nextFeedLabel('a', 'b', 'playing', true, true), 'b')
-  // Shown, mid-play change: keep the running label.
-  assert.equal(L.nextFeedLabel('a', 'b', 'playing', true, false), 'a')
-  assert.equal(L.nextFeedLabel(undefined, 'b', 'playing', true, false), '')
+  assert.equal(L.nextFeedLabel('a', 'b', true, true), 'b')
+})
+
+// ---- QML parts, run with stand-ins for the objects around them ----------
+
+const qml = async file => (await readFile(new URL('../' + file, import.meta.url), 'utf8')).replace(/^\s*\/\/.*\n/gm, '')
+
+// The source from the first match of head to the bracket that closes it.
+function block(text, head) {
+  const start = text.search(head)
+  assert.notEqual(start, -1, 'not found: ' + head)
+  let depth = 0
+  for (let i = text.indexOf('{', start); i < text.length; i++) {
+    if (text[i] === '{') depth++
+    if (text[i] === '}' && --depth === 0) return text.slice(start, i + 1)
+  }
+  assert.fail('not closed: ' + head)
+}
+
+// The value of a one-line binding as a function of the names it uses.
+function binding(text, name) {
+  const match = new RegExp('^\\s*(?:property \\w+ )?' + name.replaceAll('.', '\\.') + ': (.+)$', 'm').exec(text)
+  assert.ok(match, 'no binding ' + name)
+  return scope => vm.runInNewContext('(' + match[1] + ')', scope)
+}
+
+// The body of a signal handler, with or without braces.
+function handler(text, name, scope) {
+  const match = new RegExp('^\\s*' + name + ': (.+)$', 'm').exec(text)
+  assert.ok(match, 'no handler ' + name)
+  const body = match[1] === '{' ? block(text.slice(match.index), /\{/) : match[1]
+  return vm.runInContext('(function () {' + body + '\n})', vm.createContext(scope))
+}
+
+test('the hub hands the window entry to every bar as it comes and goes', async () => {
+  const hub = vm.createContext({})
+  vm.runInContext((await readFile(new URL('../AulaHub.js', import.meta.url), 'utf8')).replace('.pragma library', ''), hub)
+  const [first, second] = [{ owner: null }, { owner: null }]
+  const [main, reloaded] = [{ name: 'main' }, { name: 'reloaded' }]
+  hub.follow(first)
+  assert.equal(first.owner, null)
+  hub.register(main)
+  assert.equal(first.owner, main)
+  // A bar on a second monitor starts with the entry already registered.
+  hub.follow(second)
+  assert.equal(second.owner, main)
+  // The new entry registers before the old one goes.
+  hub.register(reloaded)
+  hub.unregister(main)
+  assert.deepEqual([first.owner, second.owner, hub.current()], [reloaded, reloaded, reloaded])
+  hub.unfollow(first)
+  hub.unregister(reloaded)
+  assert.deepEqual([first.owner, second.owner, hub.current()], [reloaded, null, null])
+  hub.unfollow(second)
+  hub.unfollow(second)
+  hub.register(main)
+  assert.equal(second.owner, null)
+})
+
+test('the bar follows the hub without a timer', async () => {
+  const bar = await qml('bar.qml')
+  assert.doesNotMatch(bar, /^\s*Timer \{/m)
+  const calls = []
+  const root = {}
+  const Hub = { follow: bar => calls.push(['follow', bar === root]), unfollow: bar => calls.push(['unfollow', bar === root]) }
+  handler(bar, 'Component.onCompleted', { root, Hub })()
+  handler(bar, 'Component.onDestruction', { root, Hub })()
+  assert.deepEqual(calls, [['follow', true], ['unfollow', true]])
+})
+
+test('the bar KPS text changes only while it is shown', async () => {
+  const bar = await qml('bar.qml')
+  const text = binding(block(bar, /StyledText \{/), 'text')
+  assert.equal(text({ root: { showKps: true, feed: { kpsNow: 12 } } }), '12')
+  assert.equal(text({ root: { showKps: true, feed: { kpsNow: 0 } } }), '0')
+  assert.equal(text({ root: { showKps: false, feed: { kpsNow: 12 } } }), '')
+  assert.equal(text({ root: { showKps: true, feed: null } }), '')
+})
+
+test('a keycap that draws no travel has none to animate', async () => {
+  const shown = binding(await qml('Keycap.qml'), 'shownFraction')
+  assert.equal(shown({ cap: { travelStyle: 'fill', fraction: 0.4 } }), 0.4)
+  assert.equal(shown({ cap: { travelStyle: 'bar', fraction: 0.4 } }), 0.4)
+  assert.equal(shown({ cap: { travelStyle: 'off', fraction: 0.4 } }), 0)
+})
+
+test('the overlay is as wide for any KPS as for the peak', async () => {
+  const overlay = await qml('KeyOverlay.qml')
+  const line = block(overlay, /StyledText \{\s*id: statsLine/)
+  // Seven units a character, as with tabular digits.
+  const width = (kps, peak, total) => {
+    const scope = vm.createContext({
+      root: { feed: { kpsNow: kps, peak, total } },
+      Translation: { tr: text => ({ text, arg(value) { return { ...this, text: this.text.replace(/%\d/, value) } }, toString() { return this.text } }) }
+    })
+    vm.runInContext(block(line, /function line\(/) + '; statsLine = { line: kps => String(line(kps)) }', scope)
+    scope.statsWidest = { advanceWidth: 7 * binding(block(line, /TextMetrics \{/), 'text')(scope).length }
+    return Math.max(binding(line, 'Layout.minimumWidth')(scope), 7 * binding(line, 'text')(scope).length)
+  }
+  assert.equal(width(9, 12, 100), width(10, 12, 100))
+  assert.equal(width(0, 12, 100), width(12, 12, 100))
+  // No room is kept that this peak does not need.
+  assert.equal(width(3, 9, 100), 7 * '3 KPS · peak 9 · total 100'.length)
+})
+
+test('the osu! state file is read once more a second after a change', async () => {
+  const watch = await qml('OsuWatch.qml')
+  const log = []
+  const reload = () => log.push('read')
+  handler(watch, 'onFileChanged', { reload, settle: { restart: () => log.push('wait') } })()
+  assert.deepEqual(log, ['read', 'wait'])
+  assert.equal(watch.match(/Timer \{/g).length, 1)
+  const settle = block(watch, /Timer \{/)
+  assert.equal(binding(settle, 'interval')({}), 1000)
+  // Only a change starts it.
+  assert.doesNotMatch(settle, /running:|repeat:/)
+  handler(settle, 'onTriggered', { file: { reload } })()
+  assert.deepEqual(log, ['read', 'wait', 'read'])
+})
+
+test('the name of a position shows only under the pointer', async () => {
+  const shown = binding(block(await qml('settings.qml'), /StyledToolTip \{/), 'extraVisibleCondition')
+  assert.deepEqual([true, false].map(containsMouse => shown({ spot: { containsMouse } })), [true, false])
+})
+
+test('turning the osu! reader off forgets the play but not its beatmap', async () => {
+  const OsuLogic = vm.createContext({})
+  vm.runInContext((await readFile(new URL('../OsuStateLogic.js', import.meta.url), 'utf8')).replace('.pragma library', ''), OsuLogic)
+  const root = { active: false, results: true, record: OsuLogic.parseState('{"state":"playing","since":7,"beatmap":"Map"}') }
+  const changed = handler(await qml('OsuWatch.qml'), 'onActiveChanged', { root, OsuLogic })
+  changed()
+  assert.deepEqual(plain(root), { active: false, results: false, record: { ...plain(OsuLogic.offState()), beatmap: 'Map' } })
+  assert.equal(L.wantVisible('playing', root.record.state, root.results, 'results'), false)
+  // Turning it on again leaves the state to the file.
+  Object.assign(root, { active: true, results: true })
+  changed()
+  assert.equal(root.results, true)
+})
+
+// KeyFeed.qml's process handling. A stopped process ends in end(), as the
+// real one does some milliseconds after SIGTERM.
+async function feed() {
+  const source = await qml('KeyFeed.qml')
+  const log = []
+  const later = new Set()
+  const root = {
+    active: false, record: true, attempt: 0, restartNow: false, lastStderr: '', status: '', stats: L.newStats(),
+    setStatus: kind => { root.status = kind }, releaseAll() {}
+  }
+  const proc = { alive: false, get running() { return proc.alive }, set running(on) { if (on && !proc.alive) { proc.alive = true; log.push('start') } } }
+  const restartTimer = { interval: 0, running: false, restart() { this.running = true; log.push('wait ' + this.interval) }, stop() { this.running = false } }
+  const scope = vm.createContext({ root, proc, restartTimer, Logic: L, Qt: { callLater: run => later.add(run) }, console: { warn: () => log.push('warn'), info() {} } })
+  for (const name of ['start', 'relaunch']) root[name] = vm.runInContext('(' + block(source, new RegExp('function ' + name + '\\(')) + ')', scope)
+  const set = (name, value) => {
+    root[name] = value
+    handler(source, 'on' + name[0].toUpperCase() + name.slice(1) + 'Changed', scope)()
+    for (const run of later) run()
+    later.clear()
+  }
+  const exited = handler(source, 'onRunningChanged', Object.assign(scope, { running: false }))
+  return { log, root, set, end: () => { proc.alive = false; exited() } }
+}
+
+test('a new label restarts the feed only while it records', async () => {
+  const f = await feed()
+  f.set('active', true)
+  f.set('label', 'map a')
+  assert.equal(f.root.restartNow, true)
+  f.end()
+  assert.deepEqual(f.log, ['start', 'start'])
+  f.set('record', false)
+  f.end()
+  f.set('label', 'map b')
+  assert.equal(f.root.restartNow, false)
+  assert.deepEqual(f.log, ['start', 'start', 'start'])
+  f.set('record', true)
+  assert.equal(f.root.restartNow, true)
+})
+
+test('a label change while the feed stops does not skip the next backoff', async () => {
+  const f = await feed()
+  f.set('active', true)
+  f.set('active', false)
+  f.set('label', 'map b')
+  f.end()
+  assert.deepEqual(f.log, ['start'])
+  f.set('active', true)
+  // The feed dies on its own.
+  f.end()
+  assert.deepEqual(f.log, ['start', 'start', 'warn', 'wait 1000'])
 })
