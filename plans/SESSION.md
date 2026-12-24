@@ -1,3 +1,20 @@
+## 2026-12-24 `iimod` leaves a locked PC alone
+
+Branch `fix/iimod-lock-guard` from `origin/main`: `iimod` 1.6.2, same host generation. The owner approved the change and
+the pull request; merge, release and installation wait for their answer.
+
+- ✅ Cause, seen with a real Quickshell 0.3.2 on a throwaway tree: it reloads by itself as soon as the content of
+  a loaded file changes. Holding back only the reload command would not have helped, so nothing is written.
+- ✅ `session.rs` asks Hyprland after the mutation lock is held (every mutating command goes through there), before each
+  package, and before the reload command. Exit 7, `kind` `locked`.
+- ✅ No Hyprland or no running shell: goes on. Hyprland without a clear answer: refuses.
+- ✅ An install of several that has begun waits for the unlock; an update stops before the next module.
+- ✅ Review by three agents, each finding checked by another one. Fixed: `QT_LOGGING_RULES=*=false` made `qs list` silent
+  and switched the check off; packages after the first were not checked; sandboxes and `su` hid the session; a
+  hanging `hyprctl` had no time limit; the spec did not list `locked`.
+- ✅ From the last check to the last write: 133 ms for `reapply` with 16 modules, under 70 ms for the others. A lock that
+  starts in that time is not covered.
+
 ## 2026-12-24 module optimization
 
 The owner asked to optimize every module. Branch `perf/module-optimization` from `origin/main` (worktree
