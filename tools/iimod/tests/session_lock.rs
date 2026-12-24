@@ -5,7 +5,7 @@
 mod common;
 
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use common::*;
 use serde_json::{json, Value};
@@ -25,24 +25,32 @@ impl Desk {
         };
         let root = desk.w.root.display();
         let tools = std::env::var("PATH").unwrap();
-        // Each question takes the next answer; the last one stays.
+        // Each question takes the next answer; the last one stays. `asked` gets
+        // the answer and the modules that were in the shell at that moment.
         install_program(
             &desk.w,
             "hyprctl",
             &format!(
-                "#!/bin/sh\nPATH='{tools}'\ncd '{root}'\ncase \"$1 $2\" in\n\
-                 'instances ') cat instances ;;\n\
-                 '-i abc_1_2')\n  head -n 1 answers\n\
-                 \x20 [ \"$(wc -l < answers)\" -gt 1 ] && sed -i 1d answers\n  true ;;\n\
+                "#!/bin/sh\nPATH='{tools}'\ncd '{root}'\n\
+                 say() {{\n  answer=$(head -n 1 \"$1\")\n  echo \"$answer\"\n\
+                 \x20 echo \"$answer\" $(ls ii/mod 2>/dev/null) >> asked\n\
+                 \x20 [ \"$(wc -l < \"$1\")\" -gt 1 ] && sed -i 1d \"$1\"\n  exit 0\n}}\n\
+                 case \"$1 $2\" in\n\
+                 'instances ') [ -z \"$XDG_RUNTIME_DIR\" ] && [ -e usual-instances ] \
+                 && exec cat usual-instances; cat instances ;;\n\
+                 '-i abc_1_2') say answers ;;\n\
+                 'locked ') [ -e own-answers ] && say own-answers; exit 1 ;;\n\
                  *) echo \"Couldn't connect\"; exit 4 ;;\nesac\n"
             ),
         );
+        // The real one says everything as log messages, also what it was asked for.
         install_program(
             &desk.w,
             "qs",
             &format!(
                 "#!/bin/sh\ncd '{root}'\ncase \"$*\" in\n\
-                 'list --all') if [ -e shell-runs ]; then echo '  Config path: /ii/shell.qml'; \
+                 'list --all') [ -n \"$QT_LOGGING_RULES\" ] && exit 0\n\
+                 \x20 if [ -e shell-runs ]; then cat shell-runs; \
                  else echo 'No running instances.'; fi ;;\n\
                  *'call iimp reload') echo reload >> reloads ;;\n\
                  *) exit 1 ;;\nesac\n"
@@ -54,7 +62,7 @@ impl Desk {
             .expect("curl is installed");
         std::os::unix::fs::symlink(curl, desk.bin().join("curl")).unwrap();
         desk.write("instances", RUNNING);
-        desk.write("shell-runs", "");
+        desk.write("shell-runs", "  Config path: /ii/shell.qml\n");
         desk.answers(&["false"]);
         desk
     }
@@ -77,8 +85,7 @@ impl Desk {
         command
             .env_remove("IIMOD_NO_QS")
             .env("PATH", self.bin())
-            // The settings of the machine the tests run on must not matter.
-            .env_remove("HYPRLAND_INSTANCE_SIGNATURE");
+            .env("XDG_RUNTIME_DIR", self.w.root.join("run"));
         command
     }
 
@@ -90,6 +97,16 @@ impl Desk {
 
     fn reloads(&self) -> usize {
         std::fs::read_to_string(self.w.root.join("reloads")).map_or(0, |log| log.lines().count())
+    }
+
+    /// The modules that were in the shell each time Hyprland said `answer`.
+    fn modules_when(&self, answer: &str) -> Vec<String> {
+        std::fs::read_to_string(self.w.root.join("asked"))
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.strip_prefix(answer))
+            .map(|modules| modules.trim().to_string())
+            .collect()
     }
 
     /// Everything a running shell could notice, with the time of each write.
@@ -250,7 +267,15 @@ fn only_a_running_shell_on_hyprland_is_a_reason_to_stop() {
     goes_on();
     desk.answers(&["true"]);
     goes_on();
-    // Without `qs` that cannot be known.
+    // `qs` stays silent when this reaches it.
+    let quiet = desk
+        .command(&["disable", "alpha"])
+        .env("QT_LOGGING_RULES", "*=false")
+        .output();
+    assert!(quiet.unwrap().status.success());
+    // An empty or missing answer is not "no shell".
+    desk.write("shell-runs", "");
+    refuses(locked);
     std::fs::remove_file(desk.bin().join("qs")).unwrap();
     refuses(locked);
 
@@ -259,6 +284,52 @@ fn only_a_running_shell_on_hyprland_is_a_reason_to_stop() {
     goes_on();
     std::fs::remove_file(desk.bin().join("hyprctl")).unwrap();
     goes_on();
+}
+
+#[test]
+fn a_session_that_is_hidden_from_the_list_still_counts() {
+    let desk = Desk::new("hidden");
+    publish(&desk.w, "alpha", "1.0.0", json!({}));
+    desk.w.expect(&["install", "alpha"], 0);
+    desk.write("instances", "\n \n");
+    desk.expect(&["disable", "alpha"], 0);
+
+    // A sandbox with its own process ids: only the environment knows it.
+    desk.write("own-answers", "true\n");
+    desk.expect(&["enable", "alpha"], 7);
+    desk.write("own-answers", "false\n");
+    desk.expect(&["enable", "alpha"], 0);
+    std::fs::remove_file(desk.w.root.join("own-answers")).unwrap();
+
+    // The runtime folder of another user, as after `su`.
+    desk.write("usual-instances", RUNNING);
+    desk.answers(&["true"]);
+    desk.expect(&["disable", "alpha"], 7);
+    desk.answers(&["false"]);
+    desk.expect(&["disable", "alpha"], 0);
+}
+
+#[test]
+fn a_lock_during_the_wait_for_another_iimod_counts() {
+    let desk = Desk::new("queue");
+    publish(&desk.w, "alpha", "1.0.0", json!({}));
+    desk.w.expect(&["install", "alpha"], 0);
+    let other = std::fs::File::options()
+        .write(true)
+        .open(desk.w.root.join("state/mutation.lock.v2"))
+        .unwrap();
+    other.lock().unwrap();
+    let waiting = desk
+        .command(&["--json", "--wait", "disable", "alpha"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    desk.answers(&["true"]);
+    other.unlock().unwrap();
+    let out = waiting.wait_with_output().unwrap();
+    assert_eq!(result(&out)["kind"], "locked");
+    assert_eq!(state_of(&desk.w, "alpha").unwrap(), "1.0.0 enabled");
 }
 
 #[test]
@@ -326,20 +397,43 @@ fn a_lock_between_two_updates_stops_the_second() {
 }
 
 #[test]
-fn an_install_that_has_begun_is_finished_without_a_reload() {
+fn an_install_that_has_begun_waits_for_the_unlock() {
     let desk = Desk::new("begun");
     publish(&desk.w, "base", "1.0.0", json!({}));
     publish(&desk.w, "top", "1.0.0", needing("base"));
-    // At the start, before the first; it is locked from then on.
+    // At the start, before the first, before the second, once more, at the end.
+    desk.answers(&["false", "false", "true", "false", "false"]);
+    let out = desk.expect(&["--json", "install", "top"], 0);
+    assert_eq!(desk.modules_when("true"), ["base iimp"]);
+    let steps: Vec<Value> = events(&out)
+        .iter()
+        .map(|event| json!([event["event"], event["id"], event["stage"]]))
+        .filter(|step| step[2] != "download")
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            json!(["stage", "base", "install"]),
+            json!(["wait", null, null]),
+            json!(["stage", "top", "install"]),
+            json!(["result", null, null]),
+        ]
+    );
+    assert_eq!(result(&out)["data"]["added"], json!(["base", "top"]));
+    assert_eq!(desk.reloads(), 1);
+}
+
+#[test]
+fn a_lock_after_the_last_write_only_holds_back_the_reload() {
+    let desk = Desk::new("after");
+    let payload = desk.w.make_module("alpha", json!({}));
     desk.answers(&["false", "false", "true"]);
-    let error = error_of(&desk.expect(&["install", "top"], 0));
+    let error = error_of(&desk.expect(&["install", payload.to_str().unwrap()], 0));
     assert!(error.contains("not told to reload"), "{error}");
     assert!(!error.contains("shell not running"), "{error}");
-    assert_eq!(state_of(&desk.w, "base").unwrap(), "1.0.0 enabled");
-    assert_eq!(state_of(&desk.w, "top").unwrap(), "1.0.0 enabled");
+    assert_eq!(state_of(&desk.w, "alpha").unwrap(), "1.0.0 enabled");
     assert_eq!(desk.reloads(), 0);
     desk.answers(&["false"]);
-    desk.expect(&["verify"], 0);
     desk.expect(&["repair"], 0);
     assert_eq!(desk.reloads(), 1);
 }
