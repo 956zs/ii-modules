@@ -18,10 +18,7 @@ PanelWindow {
     required property var logic
     property real panelWidth: 420
 
-    visible: false
-    function toggle() {
-        root.visible = !root.visible
-    }
+    visible: true
 
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -122,11 +119,16 @@ PanelWindow {
 
                         StyledText {
                             text: {
+                                // The average is empty from a plug change until the next read ends.
+                                const w = root.logic.fmtW(root.logic.smoothW > 0.05 ? root.logic.smoothW
+                                                                                    : Math.abs(root.logic.upowerW))
                                 if (root.logic.charging)
-                                    return Translation.tr("Charging · %1").arg(root.logic.fmtW(root.logic.smoothW))
+                                    return Translation.tr("Charging · %1").arg(w)
                                 if (root.logic.chargeClass === 0)
-                                    return Translation.tr("Discharging · %1").arg(root.logic.fmtW(root.logic.smoothW))
-                                return Translation.tr("Full · on AC")
+                                    return Translation.tr("Discharging · %1").arg(w)
+                                if (root.logic.full)
+                                    return Translation.tr("Full · on AC")
+                                return Translation.tr("On AC · not charging")
                             }
                             font.pixelSize: Appearance.font.pixelSize.small
                             color: Appearance.colors.colOnSurfaceVariant

@@ -59,8 +59,8 @@ Item {
     Canvas {
         id: canvas
         anchors.fill: parent
-        // The detail panel starts hidden; a paint requested while the window
-        // is unmapped is dropped, so repaint when the canvas becomes usable.
+        // A paint requested while the window is unmapped is dropped, so repaint
+        // when the canvas becomes usable.
         onAvailableChanged: if (available) requestPaint()
 
         onPaint: {
@@ -75,7 +75,7 @@ Item {
             ctx.lineWidth = 1
             ctx.strokeStyle = ColorUtils.transparentize(Appearance.colors.colOutlineVariant, 0.6)
             ctx.fillStyle = Appearance.colors.colOnLayer1Inactive
-            ctx.font = `9px ${Appearance.font.family.main}`
+            ctx.font = `9px "${Appearance.font.family.main}", sans-serif`
             ctx.textAlign = "left"
             for (let g = dom[0]; g <= dom[1]; g += 5) {
                 const y = root.yOf(g, dom)

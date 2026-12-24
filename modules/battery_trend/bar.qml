@@ -51,7 +51,7 @@ BarGroup {
         BatteryLogic {
             id: logic
             store: cfg.options
-            storeReady: cfg.ready
+            storeReady: cfg.ready && cfg.options.showBar
             sampling: false
             intervalSec: {
                 const v = cfg.options.samplingIntervalSec

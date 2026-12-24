@@ -29,7 +29,7 @@ Scope {
     }
 
     BatteryLogic {
-        id: logic
+        id: sampler
         store: cfg.options
         storeReady: cfg.ready
         sampling: true
@@ -41,12 +41,17 @@ Scope {
         keepDaily: cfg.options.keepDaily === true
         keepSessions: cfg.options.keepSessions === true
         batteryName: cfg.options.batteryName !== "" ? cfg.options.batteryName : "auto"
-        fastPoll: detailPanel.visible
+        fastPoll: details.active
     }
 
-    DetailPanel {
-        id: detailPanel
-        logic: logic
+    // Exists only while it is open; the sampler works out its numbers only then.
+    LazyLoader {
+        id: details
+        active: false
+        component: DetailPanel {
+            logic: sampler
+            onVisibleChanged: if (!visible) details.active = false
+        }
     }
 
     IpcHandler {
@@ -56,7 +61,11 @@ Scope {
             // Opened from the sidebar tile: drop the sidebar first so the
             // two focus grabs don't fight over who closes whom.
             GlobalStates.sidebarRightOpen = false
-            detailPanel.toggle()
+            if (!details.active) {
+                sampler.updateViews()
+                sampler.estSec = sampler.computeEstimate(Math.floor(Date.now() / 1000))
+            }
+            details.active = !details.active
         }
     }
 }
