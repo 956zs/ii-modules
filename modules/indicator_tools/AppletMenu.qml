@@ -487,7 +487,7 @@ PopupWindow {
                     Loader {
                         active: deviceRow.modelData.profile !== null
                         visible: active
-                        Layout.preferredWidth: 126
+                        Layout.preferredWidth: Math.max(126, implicitWidth)
                         sourceComponent: AppletMenuEntry {
                             menuEntry: deviceRow.modelData.profile
                             semanticStyleId: "blueman"
@@ -500,7 +500,7 @@ PopupWindow {
                         }
                     }
                     AppletMenuEntry {
-                        Layout.preferredWidth: 126
+                        Layout.preferredWidth: Math.max(126, implicitWidth)
                         menuEntry: deviceRow.modelData.disconnect
                         semanticStyleId: "blueman"
                         presentation: "compact"

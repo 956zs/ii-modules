@@ -237,14 +237,14 @@ RippleButton {
             id: compactContent
             visible: root.centerCompactContent
             anchors.fill: parent
-            implicitWidth: 126
+            // The label is centred in the button, so both sides keep room for an icon.
+            implicitWidth: Math.ceil(compactLabel.implicitWidth) + 56
             implicitHeight: 20
 
             Item {
                 id: compactLeading
                 anchors {
                     left: parent.left
-                    leftMargin: root.horizontalPadding
                     verticalCenter: parent.verticalCenter
                 }
                 implicitWidth: 20
@@ -276,7 +276,7 @@ RippleButton {
             StyledText {
                 id: compactLabel
                 anchors.centerIn: parent
-                width: Math.max(0, parent.width - 72)
+                width: Math.max(0, parent.width - 56)
                 horizontalAlignment: Text.AlignHCenter
                 text: root.labelText
                 elide: Text.ElideRight
@@ -288,7 +288,6 @@ RippleButton {
                 id: compactTrailing
                 anchors {
                     right: parent.right
-                    rightMargin: root.horizontalPadding
                     verticalCenter: parent.verticalCenter
                 }
                 visible: root.menuEntry.hasChildren
