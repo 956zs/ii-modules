@@ -7,14 +7,34 @@
 // outside the module imports this file.
 
 var owner = null;
+var bars = [];
+
+function setOwner(object) {
+    owner = object;
+    for (var i = 0; i < bars.length; i++)
+        bars[i].owner = object;
+}
 
 function register(object) {
-    owner = object;
+    setOwner(object);
 }
 
 function unregister(object) {
     if (owner === object)
-        owner = null;
+        setOwner(null);
+}
+
+// Keeps the `owner` property of a bar entry equal to the registered window
+// entry until unfollow.
+function follow(bar) {
+    bars.push(bar);
+    bar.owner = owner;
+}
+
+function unfollow(bar) {
+    bars = bars.filter(function (other) {
+        return other !== bar;
+    });
 }
 
 function current() {

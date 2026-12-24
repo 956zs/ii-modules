@@ -60,11 +60,11 @@ Scope {
     }
 
     // Recording label (the beatmap) for the feed. Follows the beatmap while
-    // hidden; while shown it changes, restarting the feed, only outside a
-    // play or as a new play starts, so each recording is labelled right.
+    // hidden; while shown it changes, restarting the feed, only as a new play
+    // starts, so each play is recorded under its own beatmap.
     property string feedLabel: ""
     function updateFeedLabel(playJustStarted) {
-        const next = Logic.nextFeedLabel(root.feedLabel, osuWatch.beatmap, osuWatch.state, root.shown, playJustStarted);
+        const next = Logic.nextFeedLabel(root.feedLabel, osuWatch.beatmap, root.shown, playJustStarted);
         if (next !== root.feedLabel)
             root.feedLabel = next;
     }

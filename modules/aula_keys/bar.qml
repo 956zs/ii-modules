@@ -37,19 +37,10 @@ BarGroup {
             id: barCfg
         }
 
-        // main.qml once it has registered; re-read every second so a module
-        // reload (new owner object) is picked up.
+        // main.qml while it is loaded, else null; AulaHub.js keeps it current.
         property var owner: Hub.current()
-        Timer {
-            interval: 1000
-            repeat: true
-            running: true
-            onTriggered: {
-                const current = Hub.current();
-                if (current !== root.owner)
-                    root.owner = current;
-            }
-        }
+        Component.onCompleted: Hub.follow(root)
+        Component.onDestruction: Hub.unfollow(root)
 
         readonly property var feed: root.owner ? root.owner.feed : null
         readonly property string feedStatus: root.feed ? root.feed.status : ""
@@ -157,7 +148,8 @@ BarGroup {
             StyledText {
                 visible: root.showKps
                 Layout.alignment: Qt.AlignVCenter
-                text: root.feed ? String(root.feed.kpsNow) : ""
+                // Empty while hidden: a changing text repaints the bar even then.
+                text: root.showKps && root.feed ? String(root.feed.kpsNow) : ""
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.DemiBold
                 // Tabular digits keep the width steady while KPS changes.
