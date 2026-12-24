@@ -3,6 +3,8 @@
 
 use std::process::Command;
 
+use crate::session;
+
 /// Test/CI escape hatch: IIMOD_NO_QS=1 turns every qs interaction into a no-op
 /// (integration tests must never IPC into the developer's live session).
 pub fn disabled() -> bool {
@@ -38,16 +40,16 @@ pub fn ping() -> bool {
     ipc_call(&["iimp", "ping"]).as_deref() == Some("pong")
 }
 
-/// Any ii instance running at all (host or not)?
-pub fn shell_running() -> bool {
+/// Any ii instance running at all (host or not)? None: qs could not say.
+pub fn shell_running() -> Option<bool> {
     if disabled() {
-        return false;
+        return Some(false);
     }
-    let output = qs_command().args(["list", "--all"]).output();
-    match output {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).contains("Config path:"),
-        Err(_) => false,
-    }
+    let output = qs_command().args(["list", "--all"]).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).contains("Config path:"))
 }
 
 pub fn set_enabled(id: &str, slot: &str, on: bool) -> bool {
@@ -71,23 +73,37 @@ pub fn set_order(id: &str, position: u32) -> bool {
     ipc_call(&["iimp", "setOrder", id, &position.to_string()]).is_some()
 }
 
+pub enum Reload {
+    Triggered,
+    /// The PC was locked while the change was going in.
+    Held,
+    Failed,
+}
+
 /// Best-effort reload. Order: host IPC reload → byte-identical shell.qml rewrite
 /// (close-write fires the file watcher regardless of content). Never an error:
 /// Quickshell keeps the previous config alive on reload failure.
-pub fn trigger_reload() -> bool {
+pub fn trigger_reload() -> Reload {
     if disabled() {
-        return true;
+        return Reload::Triggered;
+    }
+    if session::refuse_if_locked().is_err() {
+        eprintln!(
+            "note: the PC is locked by now, so the shell was not told to reload; \
+             if a change is missing after you unlock it, run `iimod repair`"
+        );
+        return Reload::Held;
     }
     if ipc_call(&["iimp", "reload"]).is_some() {
-        return true;
+        return Reload::Triggered;
     }
     let shell_qml = crate::paths::ii_root().join("shell.qml");
     if let Ok(bytes) = std::fs::read(&shell_qml) {
         if std::fs::write(&shell_qml, bytes).is_ok() {
-            return true;
+            return Reload::Triggered;
         }
     }
-    false
+    Reload::Failed
 }
 
 pub fn qs_version() -> Option<String> {

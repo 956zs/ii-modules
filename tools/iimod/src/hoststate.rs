@@ -15,6 +15,7 @@ use crate::manifest::SUPPORTED_PROTOCOL_MAX;
 use crate::patch::{self, PatchInstance};
 use crate::paths;
 use crate::registry::{self, Lock};
+use crate::session;
 
 /// 5 and 6 were a page that was never released, but machines have them.
 pub const HOST_GENERATION: u32 = 8;
@@ -276,7 +277,10 @@ pub fn mutation_preflight(mode: MutationMode) -> Result<MutationContext> {
 
 pub fn lock_for_mutation() -> Result<Lock> {
     registry::install_legacy_fence()?;
-    Lock::acquire()
+    let lock = Lock::acquire()?;
+    // Not before: with `--wait` that takes up to half an hour.
+    session::refuse_if_locked()?;
+    Ok(lock)
 }
 
 /// The host a mutation works with, before it holds the lock that goes with it.

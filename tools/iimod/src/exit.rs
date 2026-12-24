@@ -55,6 +55,15 @@ pub fn still_needed(message: impl Into<String>) -> anyhow::Error {
     })
 }
 
+/// The PC is locked, so the shell must not reload.
+pub fn locked(message: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(ExitError {
+        code: STATE,
+        message: message.into(),
+        kind: Some("locked"),
+    })
+}
+
 /// The same error once more, for another module it also stops.
 pub fn again(error: &anyhow::Error) -> anyhow::Error {
     anyhow::Error::new(ExitError {
