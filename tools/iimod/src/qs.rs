@@ -16,6 +16,8 @@ fn qs_command() -> Command {
     // The ipc client resolves instances per display; xcb env would look in the
     // wrong bucket. --any-display below is the belt, this is the suspenders.
     cmd.env_remove("QT_QPA_PLATFORM");
+    // qs prints its lists as log messages; `*=false` in there hides them.
+    cmd.env_remove("QT_LOGGING_RULES");
     cmd
 }
 
@@ -46,10 +48,12 @@ pub fn shell_running() -> Option<bool> {
         return Some(false);
     }
     let output = qs_command().args(["list", "--all"]).output().ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).contains("Config path:"))
+    let list = String::from_utf8_lossy(&output.stdout);
+    if list.contains("Config path:") {
+        Some(true)
+    } else {
+        list.contains("No running instances").then_some(false)
+    }
 }
 
 pub fn set_enabled(id: &str, slot: &str, on: bool) -> bool {

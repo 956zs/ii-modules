@@ -125,11 +125,11 @@ pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
     let mut done = Vec::new();
     for package in packages {
         let id = package.id().to_string();
-        // Reading the packages took time. With one of several already in, undoing
-        // it would change as many files as going on.
+        // Reading the packages took time, and so does each install.
         let unlocked = if done.is_empty() {
             session::refuse_if_locked()
         } else {
+            session::wait_until_unlocked();
             Ok(())
         };
         match unlocked
@@ -148,6 +148,9 @@ pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
             Ok(None) => {}
             Err(error) if on_failure == OnFailure::Continue => outcome.failed.push((id, error)),
             Err(error) => {
+                if !done.is_empty() {
+                    session::wait_until_unlocked();
+                }
                 done.iter().rev().for_each(install::Installed::undo);
                 return Err(error);
             }
