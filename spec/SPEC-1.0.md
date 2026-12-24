@@ -423,15 +423,15 @@ one, the run was cut short.
 
 | Event | Fields |
 |---|---|
-| `wait` | another `iimod` holds the lock; this one queued (`--wait`) |
+| `wait` | another `iimod` holds the lock and this one queued (`--wait`), or the PC got locked between the packages of one install |
 | `stage` | `id`, `stage`: `download`, `install`, `remove`, `enable`, `disable`, `reapply` |
 | `catalog` | `catalog`: the modules, each with what is installed, missing, and pictured |
 | `result` | `ok`, `code` (§13), `data`; on failure also `kind` and `message` |
 
 `kind` names the exit code: `usage`, `validation`, `incompatible`,
 `dependency`, `needed` (another module needs the one to remove),
-`integrity`, `state`, `anchor`, `needs-allow-patches`, `protocol`,
-`network`, or `internal`.
+`integrity`, `state`, `locked` (the PC is locked), `anchor`,
+`needs-allow-patches`, `protocol`, `network`, or `internal`.
 
 | Command | `data` |
 |---|---|
@@ -497,7 +497,7 @@ source is two commands and recommended for the cautious.
 | 4 | compatibility probe failed |
 | 5 | dependency/conflict unsatisfied |
 | 6 | integrity mismatch |
-| 7 | state error (lock held, wiped pending, corrupt registry, cycle) |
+| 7 | state error (lock held, PC locked, wiped pending, corrupt registry, cycle) |
 | 8 | patch anchor failed or ambiguous |
 | 9 | Tier B without `--allow-patches` |
 | 10 | protocolVersion / registry schema unsupported |

@@ -36,7 +36,7 @@ iimod restore <id>      # bring a removed module back (the last 10 are kept)
 
 For scripts, add `--json`: one JSON object per line, the last one is the result. `--wait` queues behind another running `iimod` instead of failing.
 
-While the PC is locked, every command that changes the shell (install, update, uninstall, enable, disable, `repair`, `reapply`, ...) refuses with exit `7`. Unlock and run it again.
+While the PC is locked, every command that changes the shell (install, update, uninstall, enable, disable, `repair`, `reapply`, ...) refuses with exit `7`. Unlock and run it again. If the PC gets locked halfway through an install of several modules, `iimod` waits for the unlock and goes on.
 
 ## Updating modules
 
