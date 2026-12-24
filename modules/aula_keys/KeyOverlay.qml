@@ -113,13 +113,27 @@ PanelWindow {
             }
 
             StyledText {
+                id: statsLine
+                function line(kps) {
+                    return Translation.tr("%1 KPS · peak %2 · total %3").arg(kps).arg(root.feed.peak).arg(root.feed.total);
+                }
                 visible: root.showStats
                 Layout.alignment: Qt.AlignHCenter
+                // Room for a KPS with as many digits as the peak. Otherwise the
+                // window is resized each time KPS goes from 9 to 10 or back.
+                Layout.minimumWidth: Math.ceil(statsWidest.advanceWidth)
+                horizontalAlignment: Text.AlignHCenter
                 font.family: Appearance.font.family.numbers
                 font.features: ({ "tnum": 1 })
                 font.pixelSize: Appearance.font.pixelSize.smaller * root.uiScale
                 color: Appearance.colors.colOnLayer0
-                text: Translation.tr("%1 KPS · peak %2 · total %3").arg(root.feed.kpsNow).arg(root.feed.peak).arg(root.feed.total)
+                text: statsLine.line(root.feed.kpsNow)
+
+                TextMetrics {
+                    id: statsWidest
+                    font: statsLine.font
+                    text: statsLine.line(root.feed.peak)
+                }
             }
 
             StyledText {

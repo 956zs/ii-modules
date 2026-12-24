@@ -82,6 +82,7 @@ SettingsKit.Page {
                         color: Appearance.colors.colOnSurfaceVariant
                     }
                     StyledToolTip {
+                        extraVisibleCondition: spot.containsMouse
                         text: spot.modelData.name
                     }
                 }
