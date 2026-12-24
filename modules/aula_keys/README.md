@@ -109,7 +109,7 @@ mania 7K（`KeyS,KeyD,KeyF,Space,KeyJ,KeyK,KeyL`）三種預設，
 
 - feed 的命令列是 `<binary> feed --keys <keys> [--depth-hz <n>] [--record [--label=<beatmap>]]`，
   參數逐一傳遞，不經過 shell。疊加層隱藏時送 SIGTERM；按鍵、`depthHz`、`binary`、
-  `record` 或錄製標籤改變時立即重啟。
+  `record` 或（錄製開啟時）錄製標籤改變時立即重啟。
 
 - feed 非預期結束時以指數退避重啟；收到 `hello`（鍵盤已連線）後退避歸零。
 - 次數只算 `press` 事件。KPS 用 feed 的 `t`（毫秒）計算 1 秒滑動視窗，事件之間用
@@ -126,12 +126,12 @@ mania 7K（`KeyS,KeyD,KeyF,Space,KeyJ,KeyK,KeyL`）三種預設，
 
 `record` 開啟（預設）時，feed 帶 `--record`，`aulactl` 把每次執行的原始鍵程資料存成
 `$XDG_DATA_HOME/aulactl/sessions/` 下的 session 檔，stdout 不變（格式與保留規則見 aulactl
-`docs/feed.md`）。標籤是 feed 啟動時 `osu-state` 的 `beatmap`；沒有 beatmap 時不帶
+`docs/feed.md`）。標籤取自 `osu-state` 的 `beatmap`，依下面的時機更新；標籤為空時不帶
 `--label`。
 
-- 疊加層隱藏時標籤跟著 beatmap 走，所以 feed 一啟動就是正確的圖。
-- 疊加層還在（重打、或停留期間選了下一首）時，beatmap 改變只在「不在打圖中」或「新的一首
-  剛開始」時採用，並重啟 feed 開新檔；打圖途中絕不重啟。
+- 疊加層隱藏時標籤跟著 beatmap 走，所以隨打圖開始而啟動的 feed 一啟動就是正確的圖。
+- 疊加層顯示時（例如重打、或停留期間選了下一首），beatmap 改變等到新的一首開始才採用，
+  那時重啟 feed 開新檔；選圖時和打圖途中都不重啟。
 - 打完後匯出 replay（osu!lazer 的 `.osr`），再執行：
 
 ```bash
