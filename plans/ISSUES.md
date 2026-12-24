@@ -1,5 +1,13 @@
 # Issues
 
+## Lock guard leftovers (2026-12-24)
+
+- 🟢 P3 The Modules page has no text of its own for `locked`: it says "That did not work", and only the page of the
+  module adds the message of `iimod`. A text needs a new host generation; add it to `errorText` with the next one.
+- 🟢 P3 `qs::trigger_reload` falls back to writing the same bytes to `shell.qml`. Quickshell 0.3.2 ignores that, so
+  without the host's IPC the shell is not told to reload. The files that change make it reload anyway.
+- 🟢 P3 `tests/i18n_cli.rs` leaves 17 folders in the temporary folder on every run.
+
 ## Module optimization leftovers (2026-12-24)
 
 The owner decided on three items (2026-12-24), all done:

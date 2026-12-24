@@ -21,7 +21,7 @@ use crate::ops::{
 use crate::patch::{self, PatchInstance};
 use crate::paths;
 use crate::probe;
-use crate::qs;
+use crate::qs::{self, Reload};
 use crate::registry::{self, InstalledModule, ModuleState, Registry};
 use crate::scratch::Scratch;
 use crate::store::{self, BackupSet};
@@ -677,9 +677,13 @@ fn project_new_state(registry: &Registry) -> Result<()> {
 }
 
 pub(crate) fn reload_and_reconcile(registry: &Registry) -> Result<()> {
-    if !qs::trigger_reload() {
-        eprintln!("note: could not trigger a shell reload (shell not running?) — changes apply on next start");
-        return Ok(());
+    match qs::trigger_reload() {
+        Reload::Triggered => {}
+        Reload::Held => return Ok(()),
+        Reload::Failed => {
+            eprintln!("note: could not trigger a shell reload (shell not running?) — changes apply on next start");
+            return Ok(());
+        }
     }
     if qs::disabled() {
         return Ok(());

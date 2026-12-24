@@ -17,6 +17,7 @@ use crate::hoststate::{self, HostBundle, MutationMode};
 use crate::install::{self, InstallCandidate, InstallOpts};
 use crate::manifest::ModuleReq;
 use crate::registry::{self, Registry};
+use crate::session;
 use crate::store;
 
 const BACKUPS_TO_KEEP: usize = 10;
@@ -124,7 +125,16 @@ pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
     let mut done = Vec::new();
     for package in packages {
         let id = package.id().to_string();
-        match install::install_candidate(package.candidate, &package.opts, &mutation) {
+        // Reading the packages took time, and so does each install.
+        let unlocked = if done.is_empty() {
+            session::refuse_if_locked()
+        } else {
+            session::wait_until_unlocked();
+            Ok(())
+        };
+        match unlocked
+            .and_then(|()| install::install_candidate(package.candidate, &package.opts, &mutation))
+        {
             Ok(Some(installed)) => {
                 if before.get(&id).is_some() {
                     outcome.updated.push(id);
@@ -138,6 +148,9 @@ pub(crate) fn run(items: Vec<Item>, on_failure: OnFailure) -> Result<Outcome> {
             Ok(None) => {}
             Err(error) if on_failure == OnFailure::Continue => outcome.failed.push((id, error)),
             Err(error) => {
+                if !done.is_empty() {
+                    session::wait_until_unlocked();
+                }
                 done.iter().rev().for_each(install::Installed::undo);
                 return Err(error);
             }

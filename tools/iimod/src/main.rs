@@ -20,6 +20,7 @@ mod qs;
 mod recovery;
 mod registry;
 mod scratch;
+mod session;
 mod store;
 mod translations;
 mod trash;

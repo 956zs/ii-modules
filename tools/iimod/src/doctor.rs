@@ -39,7 +39,7 @@ fn print_environment_report() {
         "qs: {}",
         qs::qs_version().unwrap_or_else(|| "not found".into())
     );
-    println!("shell running: {}", qs::shell_running());
+    println!("shell running: {}", qs::shell_running() == Some(true));
     println!(
         "host ipc: {}",
         if qs::ping() {

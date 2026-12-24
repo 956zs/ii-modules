@@ -187,6 +187,11 @@ Mutators share `mutation.lock.v2`. They fail at once when it is held, or queue
 for up to 30 minutes with `--wait`, which the Modules page uses. Waiting orders
 transactions, not intentions, so the single live mutation owner rule stays.
 
+From 1.6.2 on, mutators also refuse while the PC is locked: the shell draws the
+lock screen, reloads as soon as one of its files changes, and loses the lock
+screen when it does. Run `hyprctl locked` yourself before you reload or restart
+the live shell in any other way.
+
 Host generation 7 (`iimod` 1.6.0) added the store's own files to the bundle;
 generation 8 (1.6.1) only changes the page.
 `iimod` 1.2.0 through 1.5.1 cannot read it and refuse every mutation with

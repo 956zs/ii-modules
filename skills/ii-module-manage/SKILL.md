@@ -47,7 +47,12 @@ Operate modules only through `iimod`. Exit codes are the contract.
     `iimod` for up to 30 minutes instead of failing at once; it does not make
     two owners safe. `host bundle manifest corrupt` from `iimod` 1.2.0-1.5.1
     means the host is from 1.6.0 or newer: upgrade that binary.
-15. Finish every management or release task with explicit workspace hygiene. Run
+15. Never change modules while the PC is locked. The shell reloads as soon as
+    its files change, and a reload then removes the lock screen for good.
+    `iimod` 1.6.2+ refuses by itself (exit 7, kind `locked`): wait for the user
+    to unlock, never unlock for them. With an older `iimod`, or before you
+    reload or restart the shell in any other way, run `hyprctl locked` first.
+16. Finish every management or release task with explicit workspace hygiene. Run
     `git status --short --branch`, classify every changed path, remove generated
     or temporary output, and commit completed repository changes to a task
     branch. If the user requested publication, push the branch and complete the
@@ -63,7 +68,7 @@ Operate modules only through `iimod`. Exit codes are the contract.
 | 4 | Probe failed | Incompatible; no bypass. |
 | 5 | Dependency/conflict failed | Install dependency first or stop. |
 | 6 | Integrity failed | Refuse package. |
-| 7 | State error | Lock: wait; wiped: reapply; corrupt: doctor. |
+| 7 | State error | PC locked: wait for the user to unlock; `iimod` lock: wait; wiped: reapply; corrupt: doctor. |
 | 8 | Anchor failed | Incompatible with this shell revision. |
 | 9 | Tier B consent needed | Run Tier B consent review. |
 | 10 | Protocol unsupported | Upgrade/downgrade `iimod`. |
