@@ -5,6 +5,7 @@ import qs.modules.common.functions
 /*
  * A small desktop on which every motion plays with the values it has now.
  * With `only` just that one plays, so a name never has to be guessed.
+ * It rests after a while: a running animation costs CPU for as long as it runs.
  */
 Rectangle {
     id: root
@@ -21,6 +22,11 @@ Rectangle {
     property bool grown: false
     property bool scrolled: false
     property int step: 0
+    // Four rounds of all motions.
+    readonly property int playSteps: 36
+    property int stepsLeft: playSteps
+    // Never in the middle of a round, with a panel left open or a button held down.
+    readonly property bool resting: root.stepsLeft <= 0 && root.step === 0 && !root.pressed
 
     // Whether the last step has been on the screen. A window that is minimized or on
     // another workspace draws nothing.
@@ -62,7 +68,15 @@ Rectangle {
         root.drawn = false;
         // A step may change nothing that shows, and then no frame would come by itself.
         root.Window.window?.update();
-        clock.restart();
+        root.stepsLeft--;
+        if (!root.resting)
+            clock.restart();
+    }
+
+    function replay() {
+        root.stepsLeft = root.playSteps;
+        if (root.seen)
+            clock.restart();
     }
 
     onOnlyChanged: {
@@ -70,20 +84,24 @@ Rectangle {
         root.panelOpen = root.inPanel;
         root.pressed = false;
         clock.interval = 300;
-        if (root.seen)
-            clock.restart();
+        root.replay();
     }
     // Do not wait out a slow step to show what was just chosen.
-    onMotionsChanged: if (clock.running) {
+    onMotionsChanged: if (clock.running || root.resting) {
         clock.interval = 150;
-        clock.restart();
+        root.replay();
     }
+    onSeenChanged: if (root.seen) root.stepsLeft = root.playSteps
 
     implicitHeight: 190
     radius: Appearance.rounding.normal
     color: Appearance.colors.colLayer0
     clip: true
     Accessible.ignored: true
+
+    HoverHandler {
+        onHoveredChanged: if (hovered && root.resting) root.replay()
+    }
 
     Timer {
         id: clock
@@ -96,7 +114,7 @@ Rectangle {
         enabled: !root.drawn
         function onFrameSwapped() {
             root.drawn = true;
-            if (root.seen && !clock.running)
+            if (root.seen && !root.resting && !clock.running)
                 clock.restart();
         }
     }
