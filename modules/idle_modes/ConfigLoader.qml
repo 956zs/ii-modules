@@ -34,8 +34,8 @@ FileView {
         return Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : fallback;
     }
 
-    // A command such as `jq . new > file` empties the file before it writes it.
-    // Fill in the file once it is quiet, or the old values go over the edit.
+    // A command such as `jq . new > file` empties the file, or removes it, before it writes
+    // it. Fill in the file once it is quiet, or the old values go over the edit.
     property Timer fillIn: Timer {
         interval: 100
         onTriggered: root.writeAdapter()
@@ -71,7 +71,7 @@ FileView {
             return;
         root.materializing = false;
         if (root.owner)
-            writeAdapter();
+            fillIn.restart();
         root.ready = true;
     }
 

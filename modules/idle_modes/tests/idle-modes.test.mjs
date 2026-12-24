@@ -1362,15 +1362,17 @@ test('the README lines add the on-resume line to the suspend listener once', asy
 test('the ConfigLoader fills in a changed file only once it is quiet', async () => {
   const loader = await readFile(new URL('ConfigLoader.qml', moduleRoot), 'utf8')
   assert.match(loader, /^import QtQuick$/m)
-  const block = (name) => loader.match(new RegExp(`^    ${name}: (?:Timer )?\\{\\n([\\s\\S]*?)^    \\}$`, 'm'))?.[1] ?? ''
+  const block = (name) => loader.match(new RegExp(`^    ${name}: (?:Timer |error => )?\\{\\n([\\s\\S]*?)^    \\}$`, 'm'))?.[1] ?? ''
   const delay = block('property Timer fillIn')
   assert.match(delay, /^        interval: 100$/m)
   assert.match(delay, /^        onTriggered: root\.writeAdapter\(\)$/m)
   assert.doesNotMatch(delay, /repeat|running/)
   // Read at once: a click in the shell right after the change must not write old values.
   assert.match(block('onFileChanged'), /fillIn\.stop\(\);\s+root\.materializing = true;\s+reload\(\);/)
-  assert.match(block('onLoaded'), /if \(root\.owner\)\s+fillIn\.restart\(\);/)
-  assert.doesNotMatch(block('onLoaded'), /writeAdapter/)
+  for (const handler of ['onLoaded', 'onLoadFailed']) {
+    assert.match(block(handler), /if \(root\.owner\)\s+fillIn\.restart\(\);/)
+    assert.doesNotMatch(block(handler), /writeAdapter/)
+  }
 })
 
 test('gate options are declared in the ConfigLoader with the same ranges', async () => {

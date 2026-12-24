@@ -114,10 +114,17 @@ test("a settings change is kept when the accountant saves right after it", { ski
             await target.writeFile(text)
             await target.close()
         },
+        // Like `rm file; cp new file`.
+        "removed first": async () => {
+            const text = JSON.stringify({ ...await json(file), aiActiveCpuPct: percent })
+            await rm(file)
+            await sleep(20)
+            await writeFile(file, text)
+        },
     }
     for (const [how, edit] of Object.entries(edits)) {
-        // Not at 0 ms in place: the file is still empty then, and a save wins over the edit.
-        for (const ms of how === "in place" ? [50, 80] : [0, 50, 80]) {
+        // Not at 0 ms when the edit takes a moment: there is no text yet, and a save wins over the edit.
+        for (const ms of ["in place", "removed first"].includes(how) ? [50, 80] : [0, 50, 80]) {
             percent++
             call("arm", ms, `total ${percent}`, 0)
             await edit()
@@ -147,18 +154,21 @@ test("a second change on the settings page right after the first is kept", { ski
 // Also where there is no Quickshell to run the loader.
 test("a changed file is read at once and filled in by the owner once it is quiet", async () => {
     const source = await readFile(loader, "utf8")
-    const handler = name => source.match(new RegExp(`^    ${name}: \\{\\n([^]*?)^    \\}$`, "m"))?.[1] ?? ""
+    const handler = name => source.match(new RegExp(`^    ${name}: (?:error => )?\\{\\n([^]*?)^    \\}$`, "m"))?.[1] ?? ""
     for (const owner of [true, false]) {
         const root = { owner, materializing: false }
         const calls = []
         const fillIn = { stop: () => calls.push("stop"), restart: () => calls.push("restart") }
-        const run = name => new Function("root", "fillIn", "reload", "writeAdapter", handler(name))(
-            root, fillIn, () => calls.push("reload"), () => calls.push("write"))
+        const run = name => new Function("root", "fillIn", "reload", "writeAdapter", "FileViewError", "error", handler(name))(
+            root, fillIn, () => calls.push("reload"), () => calls.push("write"), { FileNotFound: 1 }, 1)
         run("onFileChanged")
         run("onAdapterUpdated")
         assert.deepEqual(calls.splice(0), ["stop", "reload"], "no write while the file is being read")
-        run("onLoaded")
-        assert.deepEqual(calls.splice(0), owner ? ["restart"] : [])
+        for (const name of ["onLoaded", "onLoadFailed"]) {
+            root.materializing = true
+            run(name)
+            assert.deepEqual(calls.splice(0), owner ? ["restart"] : [], name)
+        }
         run("onAdapterUpdated")
         assert.deepEqual(calls, ["write"])
     }
