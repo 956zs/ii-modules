@@ -106,6 +106,11 @@ protocol cannot check for you.
   owner per session and retry read-only work with backoff. If the message
   reports `pid 1`, that is the permanent legacy fence: upgrade the binary,
   never delete `~/.local/share/iimp/lock`.
+- Quickshell reloads by itself as soon as the content of a loaded file changes;
+  the same bytes again do nothing (0.3.2). The shell also draws the lock
+  screen, and a reload while the PC is locked removes it: Hyprland stays locked
+  without a password field. `iimod` 1.6.2+ therefore refuses to change anything
+  then. Run `hyprctl locked` before you edit or reload the live shell by hand.
 - `iimod pack` requires `--origin <url>` or an explicit `--no-origin`, and
   the output flag is `--out <path>`.
 - Always run mutating transactions with the binary built from the current
