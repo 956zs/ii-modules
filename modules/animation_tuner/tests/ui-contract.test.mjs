@@ -67,6 +67,7 @@ async function runStage(root = {}) {
     steps: { scroll: () => root.played++, clickBounce: () => root.pressed = !root.pressed },
     Window: { window: { update: () => root.asked++ } },
   })
+  root.inPanel = JSON.parse(part(/readonly property list<string> inPanel: (.*)/))
   const clock = { running: true, restart() { this.running = true } }
   const context = vm.createContext({ root, clock })
   const run = code => vm.runInContext(code, context)
@@ -79,7 +80,7 @@ async function runStage(root = {}) {
     seen: run(`(() => ${part(/readonly property bool seen: ({[\s\S]*?\n    })/)})`),
     tick: () => { clock.running = false; run(tick) },
     frame: run(`(${part(/target: root\.Window\.window\s+enabled: !root\.drawn\s+(function onFrameSwapped\(\) {[\s\S]*?\n        })/)})`),
-    hover: run(`(hovered => { ${part(/onHoveredChanged: (.*)/)} })`),
+    hover: run(`(hovered => { ${part(/onHoveredChanged: (if [\s\S]*?\n        })/)} })`),
     change: run(`(() => { ${part(/\n    onMotionsChanged: (if [\s\S]*?\n    })/)} })`),
     appear: run(`(() => { ${part(/\n    onSeenChanged: (.*)/)} })`),
     choose: run(`(() => ${part(/\n    onOnlyChanged: ({[\s\S]*?\n    })/)})`),
@@ -151,8 +152,10 @@ test('the stage rests after four rounds and plays again when there is something 
   hover(false)
   assert.equal(clock.running, false, 'the pointer left')
   for (const [why, start] of Object.entries({ hover: () => hover(true), change, choose })) {
+    clock.interval = 1650
     start()
     assert.equal(clock.running, true, why)
+    assert.ok(clock.interval <= 300, `${why} does not wait out the last step`)
     assert.equal(play(), 36, why)
   }
   // A change in the middle of a round: play the round to its end.
@@ -170,6 +173,17 @@ test('the stage rests after four rounds and plays again when there is something 
   root.seen = false
   hover(true)
   assert.equal(clock.running, false, 'nothing plays out of view')
+})
+
+test('a motion inside the panel plays with the panel open, all others start with it closed', async () => {
+  const { root, choose } = await runStage({ seen: true })
+  for (const only of ['elementMove', 'elementMoveFast', 'clickBounce', 'elementResize', 'elementMoveEnter', 'scroll', '']) {
+    root.only = only
+    choose()
+    assert.equal(root.panelOpen, ['elementMoveFast', 'elementResize', 'scroll'].includes(only), only)
+  }
+  // A binding on `only` still has its last value while onOnlyChanged runs.
+  assert.doesNotMatch(await read('MotionStage.qml'), /property bool \w+: .*root\.only/)
 })
 
 test('the curve can be changed by pointer, keyboard and numbers', async () => {

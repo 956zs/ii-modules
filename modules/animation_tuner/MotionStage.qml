@@ -25,7 +25,7 @@ Rectangle {
     // Four rounds of all motions.
     readonly property int playSteps: 36
     property int stepsLeft: playSteps
-    // Never in the middle of a round, with a panel left open or a button held down.
+    // Never in the middle of a round or with a button held down.
     readonly property bool resting: root.stepsLeft <= 0 && root.step === 0 && !root.pressed
 
     // Whether the last step has been on the screen. A window that is minimized or on
@@ -54,7 +54,7 @@ Rectangle {
     readonly property var order: root.only !== "" ? [root.only]
         : ["elementMoveEnter", "elementMoveFast", "elementResize", "scroll", "elementMoveSmall", "elementMove",
             "clickBounce", "clickBounce", "elementMoveEnter"]
-    readonly property bool inPanel: ["elementMoveFast", "elementResize", "scroll"].includes(root.only)
+    readonly property list<string> inPanel: ["elementMoveFast", "elementResize", "scroll"]
 
     function shade(id) {
         return root.only === "" || root.only === id ? 1 : 0.3;
@@ -81,7 +81,7 @@ Rectangle {
 
     onOnlyChanged: {
         root.step = 0;
-        root.panelOpen = root.inPanel;
+        root.panelOpen = root.inPanel.includes(root.only);
         root.pressed = false;
         clock.interval = 300;
         root.replay();
@@ -100,7 +100,10 @@ Rectangle {
     Accessible.ignored: true
 
     HoverHandler {
-        onHoveredChanged: if (hovered && root.resting) root.replay()
+        onHoveredChanged: if (hovered && root.resting) {
+            clock.interval = 150;
+            root.replay();
+        }
     }
 
     Timer {
@@ -213,7 +216,7 @@ Rectangle {
         height: root.height - 62
         radius: Appearance.rounding.small
         color: Appearance.colors.colLayer2
-        opacity: root.only === "" || root.inPanel ? 1 : root.shade("elementMoveEnter")
+        opacity: root.only === "" || root.inPanel.includes(root.only) ? 1 : root.shade("elementMoveEnter")
         Behavior on shown {
             Moves {
                 token: "elementMoveEnter"
