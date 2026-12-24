@@ -21,6 +21,9 @@ FileView {
     property bool internalReload: false
     property var pendingChanges: ({
     })
+    // The last content that could be read, for a file that stays empty or broken.
+    property string lastText: ""
+    property int unreadable: 0
     readonly property var defaults: ({
         "updateInterval": 2000,
         "excludeRegex": "^(lo|docker.*|veth.*|br-.*|virbr.*|tun.*|tap.*|wg.*|tailscale.*|CloudflareWARP)$",
@@ -35,16 +38,16 @@ FileView {
         "acctState": "",
         "appAcctState": ""
     })
-    property var ownerReload
-
-    ownerReload: Timer {
-        interval: 100
+    // A command such as `jq . new > file` empties the file before it writes it,
+    // and a former owner may still be writing. Readers never write, so they
+    // need not wait.
+    property Timer reloadDelay: Timer {
+        interval: root.owner ? 100 : 0
         onTriggered: {
-            if (!root.owner)
-                return ;
-
             root.materializing = true;
             root.reload();
+            // Waits for the read: a change made before onLoaded would be dropped.
+            root.text();
         }
     }
 
@@ -77,7 +80,13 @@ FileView {
         }, root.pendingChanges);
         changes[key] = value;
         root.pendingChanges = changes;
-        root.flushPendingChanges();
+        root.materializing = true;
+        adapterItem[key] = value;
+        root.materializing = false;
+        // A changed file is about to be read: the change goes on top of it then.
+        if (!root.reloadDelay.running)
+            root.flushPendingChanges(false);
+
     }
 
     function requestSerializedSetting(key, serializedValue) {
@@ -89,20 +98,35 @@ FileView {
         return true;
     }
 
-    function flushPendingChanges() {
-        const changes = root.pendingChanges;
-        root.pendingChanges = {
-        };
+    // `last`: this instance cannot wait for a half-written file any more.
+    function flushPendingChanges(last) {
         root.materializing = true;
         root.internalReload = true;
         root.reload();
         const latest = root.text();
         root.internalReload = false;
-        const merged = ConfigLogic.mergeConfigChanges(latest, changes, root.owner || root.ownerReady);
-        if (merged.changed)
-            root.setText(merged.serialized);
+        if (last || ConfigLogic.isConfig(latest)) {
+            root.commit(latest);
+        } else {
+            root.materializing = false;
+            root.reloadDelay.restart();
+        }
+    }
 
-        const prepared = ConfigLogic.prepareConfig(merged.serialized, root.defaults, false, 1);
+    // Puts the waiting changes on top of what the file holds.
+    function commit(serialized) {
+        const changes = root.pendingChanges;
+        root.pendingChanges = {
+        };
+        root.unreadable = 0;
+        const latest = ConfigLogic.isConfig(serialized) ? serialized : root.lastText;
+        const merged = ConfigLogic.mergeConfigChanges(latest, changes, root.owner || root.ownerReady);
+        const prepared = ConfigLogic.prepareConfig(merged.changed ? merged.serialized : latest, root.defaults, root.owner, 1);
+        root.lastText = prepared.serialized;
+        // Does nothing when the file already holds this.
+        if (root.owner || root.ownerReady)
+            root.setText(prepared.serialized);
+
         root.applyValues(prepared.values);
     }
 
@@ -115,20 +139,22 @@ FileView {
         if (root.internalReload)
             return ;
 
-        root.materializing = true;
-        reload();
+        root.reloadDelay.restart();
     }
     onLoaded: {
         if (root.internalReload)
             return ;
 
+        // A slow command may still have to write what it emptied.
+        if (!ConfigLogic.isConfig(text()) && root.unreadable < 10) {
+            root.unreadable++;
+            root.materializing = false;
+            root.reloadDelay.restart();
+            return ;
+        }
         const acquiring = root.acquiringOwner;
         root.acquiringOwner = false;
-        const prepared = ConfigLogic.prepareConfig(text(), root.defaults, root.owner, 1);
-        root.applyValues(prepared.values);
-        if (prepared.shouldWrite)
-            setText(prepared.serialized);
-
+        root.commit(text());
         root.ready = true;
         if (root.owner && (acquiring || !root.ownerReady))
             root.ownerReady = true;
@@ -139,10 +165,7 @@ FileView {
             return ;
 
         if (error == FileViewError.FileNotFound) {
-            root.applyValues(root.defaults);
-            if (root.owner)
-                setText(JSON.stringify(root.defaults));
-
+            root.commit(JSON.stringify(root.defaults));
             root.ready = true;
             root.ownerReady = root.owner;
             root.acquiringOwner = false;
@@ -150,11 +173,11 @@ FileView {
     }
     onOwnerChanged: {
         if (!root.owner) {
-            ownerReload.stop();
             root.acquiringOwner = false;
-            if (root.ownerReady)
+            if (root.ownerReady) {
                 root.relinquishing();
-
+                root.flushPendingChanges(true);
+            }
             root.ownerReady = false;
             return ;
         }
@@ -163,7 +186,15 @@ FileView {
 
         root.ownerReady = false;
         root.acquiringOwner = true;
-        ownerReload.restart();
+        root.reloadDelay.restart();
+    }
+    // The last totals arrive while the shell closes or reloads.
+    Component.onDestruction: {
+        if (!root.ownerReady)
+            return ;
+
+        root.reloadDelay.stop();
+        root.flushPendingChanges(true);
     }
 
     adapter: JsonAdapter {

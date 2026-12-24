@@ -1,10 +1,15 @@
 function parseObject(serialized) {
     try {
         const value = JSON.parse(serialized)
-        return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}
+        return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null
     } catch (error) {
-        return {}
+        return null
     }
+}
+
+// False for the empty or half-written file an edit leaves for a moment.
+function isConfig(serialized) {
+    return parseObject(serialized) !== null
 }
 
 function own(object, key) {
@@ -60,7 +65,7 @@ function migratePeriod(raw, defaults, currentSchema) {
 }
 
 function prepareConfig(serialized, defaults, owner, currentSchema) {
-    const original = parseObject(serialized)
+    const original = parseObject(serialized) ?? {}
     const raw = Object.assign({}, original)
     const schema = validSchema(raw.statsPeriodSchema)
     const futureSchema = schema > currentSchema
@@ -122,7 +127,7 @@ function decodeSettingIntent(key, serializedValue) {
 }
 
 function mergeConfigChanges(serialized, changes, accountingOwner) {
-    const raw = parseObject(serialized)
+    const raw = parseObject(serialized) ?? {}
     let changed = false
     for (const key in (changes ?? {})) {
         const accounting = key === "acctState" || key === "appAcctState"
