@@ -7,7 +7,7 @@ async function loadLogic() {
   const source = await readFile(new URL('../AppTrafficLogic.js', import.meta.url), 'utf8')
   const context = vm.createContext({})
   vm.runInContext(
-    `${source}\nglobalThis.api = { restoreAccounting, ranking, pruneAccounting, drainResolvedPending, finalizePending, pktzTimestampMs, pktzCandidates, pktzCommand, parsePktzLine, commitPktzBatch, excludedTrafficEndpoint, parseSsSockets, commitSsSample, appName, programName, parsePsNames, psNamesCommand, appAccountingSchema, nethogsCommand, parseNethogsLine, commitNethogsBatch, migrateStatsPeriod }`,
+    `${source}\nglobalThis.api = { restoreAccounting, ranking, pruneAccounting, drainResolvedPending, finalizePending, pktzTimestampMs, pktzCandidates, pktzCommand, parsePktzLine, commitPktzBatch, excludedTrafficEndpoint, parseSsSockets, commitSsSample, appName, programName, parsePsNames, psNamesCommand, appAccountingSchema, nethogsCommand, localAddresses, nethogsOutgrown, parseNethogsLine, commitNethogsBatch, migrateStatsPeriod }`,
     context,
   )
   return context.api
@@ -16,7 +16,7 @@ async function loadLogic() {
 async function loadConfigLogic() {
   const source = await readFile(new URL('../ConfigLogic.js', import.meta.url), 'utf8')
   const context = vm.createContext({})
-  vm.runInContext(`${source}\nglobalThis.api = { prepareConfig, mergeConfigChanges, decodeSettingIntent }`, context)
+  vm.runInContext(`${source}\nglobalThis.api = { isConfig, prepareConfig, mergeConfigChanges, decodeSettingIntent }`, context)
   return context.api
 }
 
@@ -408,6 +408,64 @@ test('collector requests TCP and UDP cumulative bytes', async () => {
   assert.deepEqual(command.slice(5), ['-v', '2', '-d', '2'])
 })
 
+test('local addresses come from the kernel tables without IPv6 loopback and link-local ones', async () => {
+  const logic = await loadLogic()
+  // Main and Local both list a trie; only /32 host LOCAL leaves are own addresses.
+  const fibTrie = [
+    'Main:',
+    '  +-- 0.0.0.0/0 3 0 5',
+    '     |-- 0.0.0.0',
+    '        /0 universe UNICAST',
+    '     +-- 192.0.2.0/24 2 0 2',
+    '        |-- 192.0.2.0',
+    '           /24 link UNICAST',
+    '     |-- 198.51.100.7',
+    '        /32 link UNICAST',
+    'Local:',
+    '     +-- 127.0.0.0/8 2 0 2',
+    '        |-- 127.0.0.0',
+    '           /8 host LOCAL',
+    '        |-- 127.0.0.1',
+    '           /32 host LOCAL',
+    '     +-- 192.0.2.0/24 2 0 2',
+    '        |-- 192.0.2.10',
+    '           /32 host LOCAL',
+    '        |-- 192.0.2.77',
+    '           /32 host LOCAL',
+    '        |-- 192.0.2.255',
+    '           /32 link BROADCAST',
+  ].join('\n')
+  const inet6 = [
+    '00000000000000000000000000000001 01 80 10 80       lo',
+    'fe800000000000000000000000000001 02 40 20 80    wlan0',
+    '20010db8000000000000000000000001 02 40 00 80    wlan0',
+    'fd000000000000000000000000000001 03 40 00 80     tun0',
+    '',
+  ].join('\n')
+  assert.deepEqual(plain(logic.localAddresses(fibTrie, inet6)), [
+    '192.0.2.0 subnet', '127.0.0.1', '192.0.2.10', '192.0.2.77',
+    '20010db8000000000000000000000001 wlan0', 'fd000000000000000000000000000001 tun0',
+  ])
+  assert.deepEqual(plain(logic.localAddresses(fibTrie.split('Local:')[0], inet6.split('\n').slice(0, 2).join('\n'))), ['192.0.2.0 subnet'])
+  for (const nothing of ['', null, undefined])
+    assert.deepEqual(plain(logic.localAddresses(nothing, nothing)), [])
+})
+
+test('nethogs is renewed for its output or its memory, at most once a minute', async () => {
+  const logic = await loadLogic()
+  const status = kb => () => `Name:\tnethogs\nVmHWM:\t  999999 kB\nVmRSS:\t  ${kb} kB\nRssAnon:\t  999999 kB\n`
+  const unread = () => assert.fail('the status file is read without need')
+  assert.equal(logic.nethogsOutgrown(60000, 200, status(131072)), false)
+  assert.equal(logic.nethogsOutgrown(60000, 201, unread), true)
+  assert.equal(logic.nethogsOutgrown(60000, 20, status(131073)), true)
+  assert.equal(logic.nethogsOutgrown(59999, 20, unread), false)
+  assert.equal(logic.nethogsOutgrown(59999, 5000, unread), false)
+  assert.equal(logic.nethogsOutgrown(-5000, 5000, unread), false, 'the clock was set back')
+  for (const nothing of ['', null, undefined])
+    assert.equal(logic.nethogsOutgrown(60000, 20, () => nothing), false)
+  assert.equal(logic.nethogsOutgrown(undefined, 5000, unread), false)
+})
+
 test('nethogs trace accounts every reported byte exactly once', async () => {
   const logic = await loadLogic()
   const trace = await readFile(new URL('./fixtures/nethogs-v2.trace', import.meta.url), 'utf8')
@@ -604,6 +662,14 @@ test('future schema fields survive load, materialization, and later settings wri
   })
 })
 
+test('only a JSON object counts as a readable config', async () => {
+  const logic = await loadConfigLogic()
+  for (const readable of ['{}', ' {"displayMode":"auto"}\n', JSON.stringify(configDefaults)])
+    assert.equal(logic.isConfig(readable), true, readable)
+  for (const broken of ['', '{', '{"displayMode":"au', '{"a":1,}', 'null', '[]', '3', undefined, null])
+    assert.equal(logic.isConfig(broken), false, String(broken))
+})
+
 test('config preparation handles empty and malformed input safely', async () => {
   const logic = await loadConfigLogic()
   for (const serialized of ['', '{bad', 'null', '[]']) {
@@ -624,12 +690,12 @@ test('legacy boot default migrates before owner write without removing boot sele
   assert.match(configSource, /property string statsPeriod: "today"/)
   assert.match(configSource, /property int statsPeriodSchema: 1/)
   assert.match(configSource, /property bool materializing: true/)
-  assert.match(configSource, /onFileChanged:[\s\S]*materializing = true[\s\S]*reload\(\)/)
   const fileChangedBody = configSource.match(/onFileChanged: \{([\s\S]*?)\n    \}/)?.[1] ?? ''
-  assert.doesNotMatch(fileChangedBody, /ready = false/)
+  assert.match(fileChangedBody, /root\.reloadDelay\.restart\(\)/)
+  assert.doesNotMatch(fileChangedBody, /ready = false|reload\(\)|materializing/)
   assert.doesNotMatch(configSource, /writeAdapter\(\)/)
-  assert.match(configSource, /ConfigLogic\.prepareConfig\(text\(\), root\.defaults, root\.owner, 1\)/)
-  assert.match(configSource, /if \(prepared\.shouldWrite\)\s+setText\(prepared\.serialized\)/)
+  assert.match(configSource, /ConfigLogic\.prepareConfig\([^\n]*root\.defaults, root\.owner, 1\)/)
+  assert.match(configSource, /if \(root\.owner \|\| root\.ownerReady\)\s+root\.setText\(prepared\.serialized\)/)
   assert.match(barSource, /cfg\.options\.statsPeriod === "boot"[\s\S]*\? cfg\.options\.statsPeriod : "today"/)
   const migrationBody = configSource.match(/function migrateStatsPeriod\(\) \{([\s\S]*?)\n    \}/)?.[1] ?? ''
   assert.doesNotMatch(migrationBody, /acctState\s*=/)
@@ -729,15 +795,15 @@ test('multi-monitor bars elect one accounting writer and keep readers read-only'
   assert.match(trafficSource, /property bool writer: true/)
   assert.match(trafficSource, /if \(!writer \|\| !store \|\| !acctReady\) return/)
   assert.match(trafficSource, /onAcctStateChanged[\s\S]*!root\.writer[\s\S]*root\.loadStoredAccounting\(\)/)
-  assert.match(trafficSource, /onWriterChanged:[\s\S]*acctReady = false[\s\S]*initAccounting\(previousStats\.rx, previousStats\.tx\)/)
+  assert.match(trafficSource, /onWriterChanged: if \(writer\) acctReady = false$/m)
   assert.match(configSource, /blockWrites: true/)
   assert.match(configSource, /atomicWrites: true/)
   assert.match(configSource, /signal relinquishing(?:\(\))?/)
   assert.match(configSource, /property bool acquiringOwner: false/)
   assert.match(configSource, /onLoaded:[\s\S]*const acquiring = root\.acquiringOwner;[\s\S]*root\.acquiringOwner = false;[\s\S]*root\.ownerReady = true/)
-  assert.match(configSource, /onOwnerChanged:[\s\S]*root\.acquiringOwner = true[\s\S]*ownerReload\.restart\(\)/)
+  assert.match(configSource, /onOwnerChanged:[\s\S]*root\.acquiringOwner = true[\s\S]*reloadDelay\.restart\(\)/)
   assert.match(configSource, /^import QtQuick$/m)
-  assert.match(configSource, /property var ownerReload(?:\s*:\s*Timer \{|\s*$[\s\S]*ownerReload:\s*Timer \{)[\s\S]*interval: 100[\s\S]*root\.reload\(\)/m)
+  assert.match(configSource, /property Timer reloadDelay: Timer \{\s*interval: root\.owner \? 100 : 0\s[\s\S]*?root\.reload\(\);[\s\S]*?root\.text\(\)/)
   assert.match(configSource, /ConfigLogic\.mergeConfigChanges\([\s\S]*latest, changes, root\.owner \|\| root\.ownerReady\)/)
   assert.match(configSource, /root\.reload\(\);[\s\S]*const latest = root\.text\(\)/)
 })
@@ -799,14 +865,14 @@ test('popup translates unattributed sentinel labels in supported locales', async
   assert.equal(zhCN['Unattributed TCP'], '未归属 TCP')
 })
 
-test('a nethogs row dropped for idling and recreated counts its restarted counter in full', async () => {
+test('a nethogs row that vanished and returned counts its restarted counter in full', async () => {
   const logic = await loadLogic()
   const baseline = [{ cmdline: '/usr/bin/app', pid: '42', rx: 1000, tx: 500 }]
   let state = logic.commitNethogsBatch(baseline, {}, 0, {}, {})
   assert.deepEqual(plain(state.accounting), [{ name: 'app', rx: 1000, tx: 500 }])
 
-  // nethogs deletes a process after 150 s without packets and recreates it at
-  // zero on the next packet, so a returning row holds only new bytes.
+  // A row comes back with a counter that started at zero, so it holds only new
+  // bytes.
   state = logic.commitNethogsBatch([], state.lastCum, 2, {}, state.pendingDelta)
   const recreated = [{ cmdline: '/usr/bin/app', pid: '42', rx: 4000, tx: 2500 }]
   state = logic.commitNethogsBatch(recreated, state.lastCum, 2, {}, state.pendingDelta)
