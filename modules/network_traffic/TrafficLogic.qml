@@ -116,11 +116,9 @@ Item {
         clampInvariant()
     }
 
-    onWriterChanged: {
-        if (!writer || !acctReady || !storeReady) return
-        acctReady = false
-        if (previousStats) initAccounting(previousStats.rx, previousStats.tx)
-    }
+    // The next tick starts from a new reading: the last one here can be older
+    // than what the former writer saved.
+    onWriterChanged: if (writer) acctReady = false
 
     Connections {
         target: root.store
@@ -130,7 +128,7 @@ Item {
         }
     }
 
-    function initAccounting(rx, tx) {
+    function initAccounting(rx, tx, allRx, allTx) {
         loadStoredAccounting()
         let state = null
         try {
@@ -138,14 +136,17 @@ Item {
         } catch (error) {
             state = null
         }
-        const sample = state?.sample
+        // Up to 1.9.0 the counters were saved as `sample`, with WireGuard among them.
+        const last = state?.counters ?? state?.sample
+        const newRx = (state?.counters ? rx : allRx) - last?.rx
+        const newTx = (state?.counters ? tx : allTx) - last?.tx
         // Same boot (counters grew): credit the unflushed interval since the
         // last shell run. Only the elected writer may advance persisted state.
-        if (writer && sample && sample.rx > 0 && rx >= sample.rx) {
-            todayRx += rx - sample.rx
-            todayTx += Math.max(0, tx - sample.tx)
-            monthRx += rx - sample.rx
-            monthTx += Math.max(0, tx - sample.tx)
+        if (writer && last?.rx > 0 && newRx >= 0) {
+            todayRx += newRx
+            todayTx += Math.max(0, newTx)
+            monthRx += newRx
+            monthTx += Math.max(0, newTx)
         }
         clampInvariant()
         acctReady = true
@@ -184,7 +185,7 @@ Item {
             v: 1,
             day: { k: curDayKey, rx: todayRx, tx: todayTx },
             month: { k: curMonthKey, rx: monthRx, tx: monthTx },
-            sample: { rx: totalRx, tx: totalTx }
+            counters: { rx: totalRx, tx: totalTx }
         })
     }
 
@@ -199,6 +200,17 @@ Item {
 
     Component.onDestruction: flushAccounting()
 
+    // Interface → whether it is WireGuard. Its traffic is also counted on the
+    // link that carries it, and unlike other tunnels its name can be anything.
+    property var wireguard: ({})
+
+    function isWireguard(name) {
+        fileUevent.path = `/sys/class/net/${name}/uevent`
+        // An interface that comes back has the same path, but can have another type.
+        fileUevent.reload()
+        return /^DEVTYPE=wireguard$/m.test(fileUevent.text())
+    }
+
     Timer {
         interval: 1
         running: true
@@ -208,14 +220,30 @@ Item {
 
             const exclude = new RegExp(root.excludeRegex)
             const textNetDev = fileNetDev.text()
+            const wireguard = {}
             let rx = 0
             let tx = 0
+            let wireguardRx = 0
+            let wireguardTx = 0
             for (const line of textNetDev.split("\n")) {
                 const match = line.match(/^\s*(\S+?):\s*(\d+)(?:\s+\d+){7}\s+(\d+)/)
                 if (!match || exclude.test(match[1])) continue
-                rx += Number(match[2])
-                tx += Number(match[3])
+                const name = match[1]
+                wireguard[name] = root.wireguard[name] ?? root.isWireguard(name)
+                if (wireguard[name]) {
+                    wireguardRx += Number(match[2])
+                    wireguardTx += Number(match[3])
+                } else {
+                    rx += Number(match[2])
+                    tx += Number(match[3])
+                }
             }
+            root.wireguard = wireguard
+
+            // First: accumulate and initAccounting flush, and the flushed counters
+            // must be this tick's reading.
+            root.totalRx = rx
+            root.totalTx = tx
 
             const now = Date.now()
             if (root.previousStats && now > root.previousStats.time) {
@@ -228,12 +256,8 @@ Item {
                 }
             }
             root.previousStats = { rx, tx, time: now }
-            root.totalRx = rx
-            root.totalTx = tx
-            // After totals: initAccounting flushes, and the flushed sample
-            // must be this tick's reading.
             if (root.store && root.storeReady && !root.acctReady) {
-                root.initAccounting(rx, tx)
+                root.initAccounting(rx, tx, rx + wireguardRx, tx + wireguardTx)
             }
 
             root.updateHistories()
@@ -241,5 +265,7 @@ Item {
         }
     }
 
-    FileView { id: fileNetDev; path: "/proc/net/dev" }
+    // reload() is asynchronous: without blocking, text() is still the previous sample.
+    FileView { id: fileNetDev; path: "/proc/net/dev"; preload: false; blockAllReads: true }
+    FileView { id: fileUevent; preload: false; blockAllReads: true; printErrors: false }
 }
